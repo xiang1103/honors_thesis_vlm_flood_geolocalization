@@ -21,7 +21,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from geometry_depth import (FRAME_SOURCE, img_dir, FRAMES_PER_SHOT, MAX_REF_SPREAD_CM, OUT_DIR, REF_ENTRIES, REF_TABLE,  # noqa: E402
+from geometry_depth import (FRAME_SOURCE, img_dir, out_name, FRAMES_PER_SHOT, MAX_REF_SPREAD_CM, OUT_DIR, REF_ENTRIES, REF_TABLE,  # noqa: E402
                             abstain_reason, choose_shots, config_id, depth_answer, object_labels,
                             read_frames, read_vlm, ref_objects, ref_usable, vlm_size, bv_frame)
 from scene_filter import SKIP, read_scenes  # noqa: E402
@@ -175,7 +175,7 @@ def main() -> int:
     scenes = read_scenes()
     vlm = read_vlm()
     frames = read_frames(config_id())
-    p = OUT_DIR / ("summary.json" if FRAME_SOURCE == "scan" else f"summary_{FRAME_SOURCE}.json")
+    p = OUT_DIR / out_name("summary", "json")
     summ = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
     sr = summ.get("routes", {})
 
@@ -183,9 +183,11 @@ def main() -> int:
            f"content='width=device-width,initial-scale=1'><title>Geometry depth pilot</title>"
            f"<style>{CSS}</style></head><body>",
            "<h1>Geometry depth pilot</h1>",
-           ("<p><b>Frames: 320-px scan frames.</b> Same shots at native resolution: <a href='report_native.html'>report_native.html</a></p>"
+           ("<p><b>Frames: 320-px scan frames.</b> The same shots at native resolution (the default): "
+            "<a href='report.html'>report.html</a></p>"
             if FRAME_SOURCE == "scan" else
-            "<p><b>Frames: native resolution</b> (re-extracted, up to 720p). The 320-px version: <a href='report.html'>report.html</a></p>"),
+            "<p><b>Frames: native resolution</b> (re-extracted from the video, up to 720p). The 320-px scan "
+            "frames: <a href='report_scan.html'>report_scan.html</a></p>"),
            "<p class='muted'>50 random flood shots, 3 frames each; MoGe-2 for 3D, SAM 3 for masks. "
            "No answer is checked against ground truth -- they are shown side by side for people to judge. "
            "Design: docs/water_depth_segmentation.md.</p>"
@@ -299,7 +301,7 @@ def main() -> int:
         out.append("</div>")
     out.append(f"<script>{JS}</script></body></html>")
 
-    path = OUT_DIR / ("report.html" if FRAME_SOURCE == "scan" else f"report_{FRAME_SOURCE}.html")
+    path = OUT_DIR / out_name("report", "html")
     tmp = path.with_suffix(".html.tmp")
     with tmp.open("w", encoding="utf-8") as fh:
         fh.write("\n".join(out))

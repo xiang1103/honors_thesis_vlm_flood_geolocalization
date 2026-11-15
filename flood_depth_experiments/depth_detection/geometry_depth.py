@@ -160,7 +160,13 @@ WHEEL_NARROW = 0.9                    # top and bottom rows at most this share o
 FRAME_SOURCES = ("scan", "native")    # 320-px scan frames, or native.py's re-extracted frames
 
 
-FRAME_SOURCE = os.environ.get("GEO_FRAMES", "scan")   # which frames readers and runs use
+DEFAULT_FRAMES = "native"             # owner, 2026-11-14 (was "scan" until then)
+FRAME_SOURCE = os.environ.get("GEO_FRAMES", DEFAULT_FRAMES)   # which frames readers and runs use
+
+
+def out_name(stem: str, ext: str) -> str:
+    """summary / report file name: plain for the default frames, else suffixed (report_scan.html)."""
+    return f"{stem}.{ext}" if FRAME_SOURCE == DEFAULT_FRAMES else f"{stem}_{FRAME_SOURCE}.{ext}"
 
 
 def config_id(frames: str | None = None) -> str:
@@ -915,7 +921,7 @@ def summary(scene: str = "real") -> dict:
         "seconds_per_frame_median": med(secs),
         "per_shot": per_shot,
     }
-    name = "summary.json" if FRAME_SOURCE == "scan" else f"summary_{FRAME_SOURCE}.json"
+    name = out_name("summary", "json")
     tmp = OUT_DIR / (name + ".tmp")
     with tmp.open("w", encoding="utf-8") as fh:
         json.dump(res, fh, indent=1)

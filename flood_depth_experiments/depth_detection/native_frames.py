@@ -10,14 +10,12 @@ used (from the scan ledger), and saves them as JPEG, experiment only:
   scrape_data/experiments/flood_depth/geometry/native/<video>/shotNNN_<j>.jpg
   scrape_data/experiments/flood_depth/geometry/native/frames.jsonl   one line per video (resume)
 
-Then run the geometry steps with GEO_FRAMES=native (a separate config; the
-320-px rows stay):
+Native frames are the default since 2026-11-14 (geometry_depth.DEFAULT_FRAMES), so
+the usual steps read them; GEO_FRAMES=scan runs the same steps on the 320-px
+scan frames (own config; report_scan.html, summary_scan.json):
 
     python3 flood_depth_experiments/depth_detection/native_frames.py
-    GEO_FRAMES=native python3 flood_depth_experiments/depth_detection/geometry_depth.py
-    GEO_FRAMES=native python3 flood_depth_experiments/depth_detection/object_sizes.py
-    GEO_FRAMES=native python3 flood_depth_experiments/depth_detection/geometry_depth.py --summary
-    GEO_FRAMES=native python3 flood_depth_experiments/depth_detection/make_report.py   # report_native.html
+    python3 flood_depth_experiments/depth_detection/geometry_depth.py         # then object_sizes.py, --summary, make_report.py
 
 Exits 3 if YouTube blocks downloads (as scan_shots.py does); re-run later, it resumes.
 """

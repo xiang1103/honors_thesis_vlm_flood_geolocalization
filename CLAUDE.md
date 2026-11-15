@@ -272,7 +272,8 @@ Rules:
 ## Git — commit, do not push
 
 **Commits are allowed (owner, 2026-11-14; until then: never commit).** Commit
-finished, working pieces of work with a message saying what changed and why.
+finished, working pieces of work with a message saying what changed and why,
+**straight to `main`** (owner, 2026-11-14: no feature branches).
 Stage files by name -- never `git add -A` / `.` -- and check nothing under
 `data/` (except the tracked metadata files), `scrape_data/` or `.env` goes in.
 **Never run `git push`** -- the owner pushes.

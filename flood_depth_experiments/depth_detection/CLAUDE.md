@@ -42,7 +42,7 @@ python3 flood_depth_experiments/depth_detection/calibrate_dry.py --summary     #
 | `object_sizes.py` | VLM per object: free (what, top visible, height) and table (which entry, whole table, no phrase) |
 | `calibrate_dry.py` | measures known-size objects on non-flood frames: MoGe scale and mask error |
 | `make_report.py` | the local viewer page |
-| `native_frames.py` | re-grabs the pilot's frames at native resolution (<= 720p; video downloaded to a temp dir, deleted) into `geometry/native/`; then run steps 1-4 with `GEO_FRAMES=native` (own config, `report_native.html`, `summary_native.json`) |
+| `native_frames.py` | re-grabs the pilot's frames at native resolution (<= 720p; video downloaded to a temp dir, deleted) into `geometry/native/`; run it first for new shots. **Native is the default** (`DEFAULT_FRAMES`, 2026-11-14); `GEO_FRAMES=scan` runs steps 1-4 on the 320-px scan frames (own config, `report_scan.html`, `summary_scan.json`) |
 
 Outputs, `scrape_data/experiments/flood_depth/geometry/`: `shots.jsonl` (the 50
 pilot shots, written once), `frames.jsonl` (one row per shot, frame, config),
@@ -67,7 +67,7 @@ summaries are in their own subfolders / `summary_<name>.json` -- keep them.
 
 - **Scan frames are 320 px wide** (native re-grabs: `native_frames.py`; many pilot videos are only 360 x 640 or 568 x 320 natively). Resolution is the main limit on route B (wheels
   read 0.76 x true, IQR ~0.4). Native frames (2026-11-14, `geo:c7fd7194`): B 21 -> 25
-  shots, V 25 -> 31 of 46; the 320-px config stays the default (`GEO_FRAMES` unset).
+  shots, V 25 -> 31 of 46; native is the default since then.
 - **SAM 3's phrase is not the object's identity** (most "bollard" masks were
   other things). Do not map phrase -> table entry directly.
 - **Do not lead the VLM**: naming the detector's word or offering only its

@@ -713,6 +713,10 @@ Same shot, both resolutions: B on 18 shots, native - scan median +6.7 cm (abs
 gates at native (5 vs 10) -- not yet looked into (the VLM was asked again, so
 `top_visible`, which decides whether the head top is used, can differ).
 
+**Native frames are the default from 2026-11-14** (owner): `report.html` /
+`summary.json` are native; the 320-px run is `report_scan.html` / `summary_scan.json`
+(`GEO_FRAMES=scan`).
+
 ## Dry-scene calibration (2026-11-03)
 
 Question: can SAM 3 + MoGe-2 measure objects of known size correctly? Tested
