@@ -269,15 +269,16 @@ Rules:
 - `gis_flood_images.json` has NO metadata file yet. Adding one is open work,
   and the rule applies once it exists.
 
-## Git — do not commit or push
+## Git — commit, do not push
 
-**Never run `git commit` or `git push`.** The owner handles all commits and
-pushes. Leave finished work staged or unstaged in the working tree and say what
-changed; do not decide when a change is ready to record.
+**Commits are allowed (owner, 2026-11-14; until then: never commit).** Commit
+finished, working pieces of work with a message saying what changed and why.
+Stage files by name -- never `git add -A` / `.` -- and check nothing under
+`data/` (except the tracked metadata files), `scrape_data/` or `.env` goes in.
+**Never run `git push`** -- the owner pushes.
 
-`git mv` and `git rm` are fine when restructuring (they preserve history), but
-they stage changes — stop there. Never `git checkout`/`restore`/`reset` over
-uncommitted work either; ask instead.
+`git mv` and `git rm` are fine when restructuring (they preserve history).
+Never `git checkout`/`restore`/`reset` over uncommitted work; ask instead.
 
 ## Environment
 

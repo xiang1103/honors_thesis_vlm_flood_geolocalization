@@ -38,7 +38,7 @@ next to the VLM's answers (`geometry/report.html`, local only).
 - **Local VLM: thinking off** (`Qwen3.8-27B`, `/home/liu47/models/`). It takes
   ~15 min to load over NFS; ~55 GB per GPU. Pick GPUs at run time
   (`verify_video_frames.pick_free_gpu`); GPUs 4 / 5 are often taken by others.
-- Never `git commit` / `git push`.
+- Commit finished work (allowed from 2026-11-14, root `CLAUDE.md`); never `git push`.
 
 ## Weekly cron
 
