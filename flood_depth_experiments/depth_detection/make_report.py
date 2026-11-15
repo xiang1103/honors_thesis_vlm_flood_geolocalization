@@ -21,9 +21,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from geometry_depth import (FRAMES_PER_SHOT, MAX_REF_SPREAD_CM, OUT_DIR, REF_ENTRIES, REF_TABLE,  # noqa: E402
+from geometry_depth import (FRAME_SOURCE, img_dir, FRAMES_PER_SHOT, MAX_REF_SPREAD_CM, OUT_DIR, REF_ENTRIES, REF_TABLE,  # noqa: E402
                             abstain_reason, choose_shots, config_id, depth_answer, object_labels,
-                            read_frames, read_vlm, ref_objects, ref_usable, vlm_size)
+                            read_frames, read_vlm, ref_objects, ref_usable, vlm_size, bv_frame)
 from scene_filter import SKIP, read_scenes  # noqa: E402
 
 ROUTES = [("A", "water level − dry-ground plane"),
@@ -85,7 +85,20 @@ REASONS = {
     "size_varies": "table: size varies too much",
     "no_vlm_size": "VLM gave no usable height",
     "visible_taller_than_size": "visible part taller than the object's height",
-    "objects_disagree": f"objects disagree by > {MAX_REF_SPREAD_CM:g} cm",
+    "no_pose": "person: no keypoints",
+    "person_too_small": "person too small for keypoints",
+    "legs_below_waterline": "person: legs seen below the waterline",
+    "torso_not_seen": "person: shoulders and hips not both seen above water",
+    "not_upright": "person not standing upright",
+    "objects_disagree": f"objects disagree (no majority within ±{MAX_REF_SPREAD_CM / 2:g} cm)",
+}
+
+
+#: how an object's depth was found (route B/V cells)
+METHOD = {
+    "top": "",
+    "pose": "<br><span class='muted'>keypoints: {fraction:.0%} of {size_cm:g} cm under water</span>",
+    "hub": "<br><span class='muted'>top hidden; hub: {size_cm:g}/2 − {visible_cm:g} cm</span>",
 }
 
 
@@ -121,28 +134,34 @@ def objects_table(sid: str, frames: dict) -> str:
             continue
         b = {o["k"]: o for o in ref_objects(r, "B")}
         v = {o["k"]: o for o in ref_objects(r, "V")}
+        drop = {"B": set(bv_frame(r, "B")["dropped"]), "V": set(bv_frame(r, "V")["dropped"])}
         vid, num = sid.split(":")
         for o in r["objects_b"]:
             k = o["k"]
             lab = labels.get((sid, j, k), {})
-            e = REF_ENTRIES.get(lab.get("entry") or "")
-            crop = Path("crops") / f"{vid}_{num}_{j}_{k}.jpg"
+            e = REF_ENTRIES.get(lab.get("entry") or lab.get("entry_vehicle") or "")
+            via = " <span class='muted'>(vehicle-type question)</span>" if not lab.get("entry") and e else ""
+            crop = Path(img_dir("crops")) / f"{vid}_{num}_{j}_{k}.jpg"
             img = (f"<img loading='lazy' src='{crop.as_posix()}' alt=''>" if (OUT_DIR / crop).exists() else "")
-            ent = (f"{html.escape(e['label'])} <span class='muted'>{e['top_cm']} cm ({e['min_cm']}–{e['max_cm']})"
+            ent = (f"{html.escape(e['label'])}{via} <span class='muted'>{e['top_cm']} cm ({e['min_cm']}–{e['max_cm']})"
                    f"{'' if ref_usable(e) else ', not used: size varies'}</span>") if e else \
                 ("<span class='muted'>none / can't tell</span>" if lab else "<span class='muted'>not asked</span>")
 
-            def dcell(x):
-                return f"<span class='ans'>{x['depth_cm']:g}</span>" if x["depth_cm"] is not None else \
-                    f"<span class='muted'>{reason(x['why'])}</span>"
+            def dcell(x, route):
+                if x["depth_cm"] is None:
+                    return f"<span class='muted'>{reason(x['why'])}</span>"
+                if x["k"] in drop[route]:
+                    return f"<s>{x['depth_cm']:g}</s> <span class='muted'>outlier, dropped</span>"
+                return f"<span class='ans'>{x['depth_cm']:g}</span>" + METHOD.get(x["method"], "").format(**x)
             vsz = fmt(vlm_size(lab)) if vlm_size(lab) is not None or lab.get("vlm_top_cm") is None \
                 else "<span class='muted'>implausible</span>"
             rows.append(
                 f"<tr><td>{j + 1}</td><td>{k}</td><td>{img}</td><td>{html.escape(o['phrase'])}</td>"
                 f"<td>{fmt(lab.get('vlm_object'))}</td><td>{fmt({True: 'yes', False: 'no'}.get(lab.get('top_visible')))}</td>"
                 f"<td>{ent}</td><td class='num'>{vsz}</td>"
-                f"<td class='num'>{o['visible_cm']:g} <span class='muted'>({o['visible_px']:g} px, {o['dist_m']:g} m)</span></td>"
-                f"<td class='num'>{dcell(b[k])}</td><td class='num'>{dcell(v[k])}</td></tr>")
+                f"<td class='num'>{o['visible_cm']:g} <span class='muted'>({o['visible_px']:g} px, {o['dist_m']:g} m"
+                + (f", seam {o['seam_px']:g} px ≈ ±{o['seam_px'] * o['cm_per_px'] / 2:.0f} cm" if o.get("seam_px") else "")
+                + f")</span></td><td class='num'>{dcell(b[k], 'B')}</td><td class='num'>{dcell(v[k], 'V')}</td></tr>")
     if not rows:
         return "<p class='muted'>No reference object standing in water in any frame.</p>"
     return (f"<details><summary>Objects in water used by routes B / V ({len(rows)})</summary><table class='obj'><tr><th>frame</th><th>#</th><th>object</th><th>SAM 3 phrase</th>"
@@ -156,7 +175,7 @@ def main() -> int:
     scenes = read_scenes()
     vlm = read_vlm()
     frames = read_frames(config_id())
-    p = OUT_DIR / "summary.json"
+    p = OUT_DIR / ("summary.json" if FRAME_SOURCE == "scan" else f"summary_{FRAME_SOURCE}.json")
     summ = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
     sr = summ.get("routes", {})
 
@@ -164,6 +183,9 @@ def main() -> int:
            f"content='width=device-width,initial-scale=1'><title>Geometry depth pilot</title>"
            f"<style>{CSS}</style></head><body>",
            "<h1>Geometry depth pilot</h1>",
+           ("<p><b>Frames: 320-px scan frames.</b> Same shots at native resolution: <a href='report_native.html'>report_native.html</a></p>"
+            if FRAME_SOURCE == "scan" else
+            "<p><b>Frames: native resolution</b> (re-extracted, up to 720p). The 320-px version: <a href='report.html'>report.html</a></p>"),
            "<p class='muted'>50 random flood shots, 3 frames each; MoGe-2 for 3D, SAM 3 for masks. "
            "No answer is checked against ground truth -- they are shown side by side for people to judge. "
            "Design: docs/water_depth_segmentation.md.</p>"
@@ -171,12 +193,15 @@ def main() -> int:
            "<li><b>B</b> -- for each object standing in water: its height from the size table (the VLM says which "
            "entry it is) minus the part visible above the water.</li>"
            "<li><b>V</b> -- the same, but the height is the VLM's own estimate, asked without the table.</li>"
-           "<li>B and V give a frame one answer, the median of its objects, only if they agree within "
-           f"{MAX_REF_SPREAD_CM:g} cm.</li></ul>",
+           "<li>Objects whose top is hidden: <b>people</b> use pose keypoints (where on the body the water "
+           "reaches × stature); <b>tyres</b> under a wheel arch use the hub row (half the diameter).</li>"
+           "<li>B and V give a frame one answer: the median of its objects, after dropping objects more than "
+           f"{MAX_REF_SPREAD_CM / 2:g} cm from the median -- only if most objects are kept.</li></ul>",
            "<p class='legend'><span style='background:#2870ff'>water</span><span style='background:#28c846'>dry "
            "ground</span><span style='background:#ff961e'>objects</span><span style='background:#ff0000'>A: "
            "contact</span><span style='background:#ffeb00'>A: shore</span><span style='background:#ff00ff'>B/V: "
-           "object box, top to waterline, numbered</span></p>",
+           "object box, top to waterline, numbered</span><span style='background:#ffff00;color:#000'>"
+           "keypoints / tyre hub</span></p>",
            f"<h2>Summary</h2><p class='muted'>{fmt(summ.get('shots'))} shots scored, "
            f"{fmt(summ.get('shots_skipped_by_scene'))} left out by the scene filter.</p>"
            "<table><tr><th></th>" + "".join(f"<th class='num'>route {r}</th>" for r, _ in ROUTES) + "</tr>"]
@@ -252,7 +277,7 @@ def main() -> int:
         for kind, label in (("frames", "original"), ("overlays", "masks")):
             cells = []
             for j in range(FRAMES_PER_SHOT):
-                img = Path(kind) / f"{vid}_{num}_{j}.jpg"
+                img = Path(img_dir(kind)) / f"{vid}_{num}_{j}.jpg"
                 cells.append(f"<td><a href='{img.as_posix()}' target='_blank'><img loading='lazy' "
                              f"src='{img.as_posix()}' alt='{label} {j + 1}'></a></td>"
                              if (OUT_DIR / img).exists() else "<td class='muted'>--</td>")
@@ -274,7 +299,7 @@ def main() -> int:
         out.append("</div>")
     out.append(f"<script>{JS}</script></body></html>")
 
-    path = OUT_DIR / "report.html"
+    path = OUT_DIR / ("report.html" if FRAME_SOURCE == "scan" else f"report_{FRAME_SOURCE}.html")
     tmp = path.with_suffix(".html.tmp")
     with tmp.open("w", encoding="utf-8") as fh:
         fh.write("\n".join(out))

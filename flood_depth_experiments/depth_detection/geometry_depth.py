@@ -73,6 +73,7 @@ for _var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
 import argparse
 import hashlib
 import json
+import re
 import statistics
 import sys
 import time
@@ -123,20 +124,68 @@ MAX_LEVEL_IQR_CM = 20.0
 MIN_DEPTH_CM = -5.0
 MAX_DEPTH_CM = 300.0
 MIN_OBJ_PX = 20                       # routes B/V: object mask pixels
-MIN_OBJ_WATER_PX = 3                  # routes B/V: object pixels with water just below
+MIN_OBJ_WATER_PX = 3                  # routes B/V: mask columns whose bottom has water within SEAM_PX
+SEAM_PX = 6                           # routes B/V: SAM leaves a 3-6 px seam between object and water
+                                      # (the waterline itself, splash, shadow); 2026-11-10, measured:
+                                      # 3 px -> 60 frames with an object in water, 6 px -> 75
 MAX_OBJECTS = 10                      # routes B/V: per frame, highest SAM 3 score first
 DEDUP_IOU = 0.6                       # two phrases' masks overlapping more = one object
 MAX_VLM_SIZE_CM = 1000.0              # route V: a VLM size above this (or <= 0) is not an answer
-MAX_REF_SPREAD_CM = 25.0              # routes B/V: objects in one frame disagree by more = abstain
+MAX_REF_SPREAD_CM = 25.0              # routes B/V: objects kept within +-half of this of the median;
+                                      # the rest are dropped as outliers if a majority is kept
 ROUTES = ("A", "B", "V")              # A plane, B table sizes, V VLM sizes
 
+# People (2026-11-14): a person's height varies too much for "size - visible", but WHERE on
+# the body the water reaches does not: ViTPose keypoints above the water give the body's
+# rows; fitting row against the fraction of stature each keypoint sits at (standing adult,
+# Drillis & Contini 1966) and reading off the waterline row gives the fraction of the body
+# under water, depth = fraction x stature. The stature's spread then scales with the depth
+# (+-12% of depth for 150-190 cm) instead of being +-20 cm on every answer, and MoGe's
+# scale is not used at all.
+POSE_ID = "usyd-community/vitpose-plus-base"
+POSE_FRACTION = {0: 0.90, 5: 0.818, 6: 0.818, 11: 0.52, 12: 0.52, 13: 0.285, 14: 0.285,
+                 15: 0.039, 16: 0.039}       # COCO keypoint -> height above the feet / stature
+POSE_MIN_SCORE = 0.5                  # keypoints below this are not used
+POSE_MIN_BOX_PX = 25                  # person box height; smaller people give noise keypoints
+POSE_MIN_SPAN = 0.18                  # the landmarks used must span this much of the body
+                                      # (head top + shoulders = 0.18: chest-deep people)
+POSE_MAX_TILT_DEG = 30                # shoulder-to-hip line within this of vertical (standing)
+# Wheels (2026-11-14): a tyre whose top is hidden by the wheel arch still shows its widest
+# row, the hub's height; the hub is half the tyre's diameter above the ground, so
+# depth = diameter / 2 - (waterline - hub row) x cm per px. Read from the mask's per-row width.
+WHEEL_ENTRIES = ("tyre_car", "tyre_suv", "tyre_heavy", "wheel_bicycle")
+WHEEL_MIN_ROWS = 2                    # widest row at least this far below the visible top
+                                      # and above the waterline
+WHEEL_NARROW = 0.9                    # top and bottom rows at most this share of the widest
+FRAME_SOURCES = ("scan", "native")    # 320-px scan frames, or native.py's re-extracted frames
 
-def config_id() -> str:
-    cfg = json.dumps([MOGE_ID, segmenter_id(), GROUND_NORMAL_MAX_DEG, PLANE_MAX_TILT_DEG,
-                      SLOPE_MAX_DEG, RANSAC_ITERS, WATERLINE_PX, VERTICAL_MAX_COS,
-                      MAX_RANGE_M, "route-b-objects", REF_PHRASES, MIN_OBJ_PX, MIN_OBJ_WATER_PX,
-                      MAX_OBJECTS, DEDUP_IOU])
-    return "geo:" + hashlib.sha256(cfg.encode()).hexdigest()[:8]
+
+FRAME_SOURCE = os.environ.get("GEO_FRAMES", "scan")   # which frames readers and runs use
+
+
+def config_id(frames: str | None = None) -> str:
+    frames = frames or FRAME_SOURCE
+    parts = [MOGE_ID, segmenter_id(), GROUND_NORMAL_MAX_DEG, PLANE_MAX_TILT_DEG,
+             SLOPE_MAX_DEG, RANSAC_ITERS, WATERLINE_PX, VERTICAL_MAX_COS,
+             MAX_RANGE_M, "route-b-objects-seam", REF_PHRASES, MIN_OBJ_PX, MIN_OBJ_WATER_PX, SEAM_PX,
+             MAX_OBJECTS, DEDUP_IOU, "pose+widths", POSE_ID]
+    if frames != "scan":
+        parts.append(f"frames:{frames}")
+    return "geo:" + hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:8]
+
+
+def img_dir(kind: str) -> str:
+    """Folder under OUT_DIR for 'frames' / 'overlays' / 'crops' of FRAME_SOURCE."""
+    return kind if FRAME_SOURCE == "scan" else f"{kind}_{FRAME_SOURCE}"
+
+
+def frame_paths(shot: dict) -> list[str]:
+    """The shot's frames (project-relative) for FRAME_SOURCE."""
+    if FRAME_SOURCE == "scan":
+        return shot["frames"]
+    vid, num = shot["id"].split(":")
+    return [str((OUT_DIR / "native" / vid / f"{num}_{j}.jpg").relative_to(PROJECT))
+            for j in range(len(shot["frames"]))]
 
 
 # --------------------------------------------------------------------------
@@ -310,27 +359,44 @@ def route_b(s: dict, draw: dict, points: np.ndarray, valid: np.ndarray, masks, f
     """Routes B/V, geometry part: every object that can be a reference and stands in
     water -> its visible height (mask top to its own waterline). No size is assumed
     here; the size comes later from the table (B) or the VLM (V)."""
-    below = _shift_down_any(masks.water, WATERLINE_PX)
+    h = masks.water.shape[0]
     kept, objs = [], []
     for phrase, score, m in sorted(masks.instances, key=lambda x: -x[1]):
         if phrase not in REF_PHRASES:
             continue
-        wv, wet = m & valid, m & below
-        if wv.sum() < MIN_OBJ_PX or wet.sum() < MIN_OBJ_WATER_PX:
+        wv = m & valid
+        if wv.sum() < MIN_OBJ_PX:
+            continue
+        # per mask column: its bottom row b, and the first water row w within SEAM_PX below;
+        # the waterline is taken mid-seam, (b + w) / 2, and the seam width is kept as uncertainty
+        ys, xs = np.nonzero(m)
+        lines, seams, wet = [], [], np.zeros_like(m)
+        for x in np.unique(xs):
+            b = int(ys[xs == x].max())
+            w = np.nonzero(masks.water[b + 1:min(h, b + 1 + SEAM_PX), x])[0]
+            if len(w):
+                lines.append(b + (w[0] + 1) / 2)
+                seams.append(int(w[0]))
+                wet[b, x] = True
+        if len(lines) < MIN_OBJ_WATER_PX:
             continue
         if any((m & k).sum() / (m | k).sum() > DEDUP_IOU for k in kept):
             continue
         kept.append(m)
-        ys, xs = np.nonzero(m)
         top = int(ys.min())
-        line = float(np.median(np.nonzero(wet)[0]))       # the object's own waterline row
+        line = float(np.median(lines))                    # the object's own waterline row
         z = float(np.median(points[wv][:, 2]))
         k = len(objs)
+        cm_px = z / fy * 100
         objs.append({"k": k, "phrase": phrase, "score": score,
                      "box": [int(xs.min()), top, int(xs.max()), int(ys.max())],
                      "top_px": top, "line_px": round(line, 1), "visible_px": round(line - top + 1, 1),
-                     "dist_m": round(z, 2), "visible_cm": round((line - top + 1) * z / fy * 100, 1),
+                     "seam_px": float(np.median(seams)), "contact_cols": len(lines),
+                     "cm_per_px": round(cm_px, 2),
+                     "dist_m": round(z, 2), "visible_cm": round((line - top + 1) * cm_px, 1),
                      "top_at_edge": top == 0})
+        if phrase in ("tire", "wheel"):                   # per-row mask width, top to waterline
+            objs[-1]["widths"] = [int(m[y].sum()) for y in range(top, int(line))]
         draw["obj_line"] |= wet
         draw["objects"].append((top, int(round(line)), int(xs.min()), int(xs.max()), k))
         if len(objs) == MAX_OBJECTS:
@@ -377,39 +443,113 @@ def vlm_size(lab: dict) -> float | None:
     return v if v is not None and 0 < v <= MAX_VLM_SIZE_CM else None
 
 
+PERSON_WORDS = re.compile(r"\b(person|people|man|men|woman|women|boy|girl|child|children|kid|pedestrian|"
+                          r"wader|resident|rescuer|firefighter|worker)\b", re.I)
+WHEEL_WORDS = re.compile(r"\b(wheel|wheels|tire|tires|tyre|tyres)\b", re.I)
+
+
+def wheel_hub(o: dict) -> float | None:
+    """Row of a tyre's widest visible row (its hub height), or None when the widest row is
+    not clearly inside the visible part (top cut below the hub, or hub under water)."""
+    w = o.get("widths")
+    if not w or len(w) < 2 * WHEEL_MIN_ROWS + 1:
+        return None
+    mx = max(w)
+    rows = [i for i, v in enumerate(w) if v >= mx - 1]       # the widest rows (1 px tolerance)
+    i = (rows[0] + rows[-1]) / 2
+    if i < WHEEL_MIN_ROWS or len(w) - 1 - i < WHEEL_MIN_ROWS:
+        return None
+    if w[0] > WHEEL_NARROW * mx or w[-1] > WHEEL_NARROW * mx:
+        return None
+    return o["top_px"] + i
+
+
+def pose_fraction(o: dict, head_top: bool = False) -> tuple[float | None, str | None]:
+    """(share of the person's stature under water, None) or (None, why). head_top: the
+    mask's top row is the top of the head (VLM: top visible, not cut by the frame), used
+    as a landmark at 1.0 -- without it a chest-deep person shows only head and shoulders."""
+    kp = o.get("pose")
+    if not kp:
+        return None, "no_pose"
+    if o["box"][3] - o["box"][1] + 1 < POSE_MIN_BOX_PX:
+        return None, "person_too_small"
+    line = o["line_px"]
+    ok = {i: (x, y) for i, (x, y, c) in enumerate(kp) if c >= POSE_MIN_SCORE}
+    if any(i in ok and ok[i][1] > line + 3 for i in (13, 14, 15, 16)):
+        return None, "legs_below_waterline"        # the mask's 'waterline' is not where the legs meet water
+    above = {i: xy for i, xy in ok.items() if i in POSE_FRACTION and xy[1] < line - 1}
+    sh = [above[i] for i in (5, 6) if i in above]
+    hp = [above[i] for i in (11, 12) if i in above]
+    if not sh or not (hp or head_top):
+        return None, "torso_not_seen"
+    if hp:
+        (sx, sy), (hx, hy) = np.mean(sh, 0), np.mean(hp, 0)
+        if hy <= sy or np.degrees(np.arctan2(abs(hx - sx), hy - sy)) > POSE_MAX_TILT_DEG:
+            return None, "not_upright"
+    f = [POSE_FRACTION[i] for i in above] + ([1.0] if head_top else [])
+    y = [xy[1] for xy in above.values()] + ([o["top_px"]] if head_top else [])
+    f, y = np.array(f), np.array(y)
+    if f.max() - f.min() < POSE_MIN_SPAN:
+        return None, "torso_not_seen"
+    slope, icpt = np.polyfit(f, y, 1)                  # row = icpt + slope * fraction
+    if slope >= 0:
+        return None, "not_upright"
+    return round(float(max(0.0, (line - icpt) / slope)), 3), None
+
+
 def ref_objects(s: dict, route: str) -> list[dict]:
-    """Per object: {k, phrase, size_cm, entry, depth_cm or None, why}."""
+    """Per object: {k, phrase, size_cm, entry, method, depth_cm or None, why}.
+    method: 'top' (size - visible height), 'pose' (people: fraction under water x stature),
+    'hub' (tyres with the top hidden: diameter / 2 - hub to waterline)."""
     out = []
     for o in s.get("objects_b", []):
         lab = object_labels().get((s.get("id"), s.get("frame"), o["k"]))
         r = {"k": o["k"], "phrase": o["phrase"], "visible_cm": o["visible_cm"], "size_cm": None,
-             "entry": None, "depth_cm": None, "why": None}
+             "entry": None, "method": None, "depth_cm": None, "why": None}
         out.append(r)
-        if o["top_at_edge"]:
-            r["why"] = "top_cut_off"
-            continue
         if lab is None:
-            r["why"] = "not_labelled"
+            r["why"] = "top_cut_off" if o["top_at_edge"] else "not_labelled"
             continue
-        if lab.get("top_visible") is False:
-            r["why"] = "top_hidden"
-            continue
+        said = lab.get("vlm_object") or ""
         if route == "B":
-            e = REF_ENTRIES.get(lab.get("entry") or "")
+            e = REF_ENTRIES.get(lab.get("entry") or lab.get("entry_vehicle") or "")
             if e is None:
                 r["why"] = "not_in_table"
                 continue
             r["entry"] = e["id"]
-            if not ref_usable(e):
-                r["why"] = "size_varies"
-                continue
-            r["size_cm"] = e["top_cm"]
+            person, wheel = e["id"].startswith("person"), e["id"] in WHEEL_ENTRIES
+            size = e["top_cm"]
         else:
-            if vlm_size(lab) is None:
+            person = bool(PERSON_WORDS.search(said)) and o["phrase"] == "person"
+            wheel = bool(WHEEL_WORDS.search(said))
+            size = vlm_size(lab)
+            if size is None:
                 r["why"] = "no_vlm_size"
                 continue
-            r["size_cm"] = vlm_size(lab)
-        d = round(r["size_cm"] - o["visible_cm"], 1)
+        if person:
+            frac, why = pose_fraction(o, head_top=not o["top_at_edge"] and lab.get("top_visible") is True)
+            if frac is not None:
+                r.update(size_cm=size, method="pose", fraction=frac)
+                r["depth_cm"] = round(frac * size, 1)
+                continue
+            if route == "B":                    # the table's stature is too loose for size - visible
+                r["why"] = why
+                continue
+            # route V: no usable keypoints -> the VLM's own height - visible, as for any object
+        if o["top_at_edge"] or lab.get("top_visible") is False:
+            hub = wheel_hub(o) if wheel else None
+            if hub is None:
+                r["why"] = "top_cut_off" if o["top_at_edge"] else "top_hidden"
+                continue
+            vis = round((o["line_px"] - hub) * o["cm_per_px"], 1)
+            r.update(size_cm=size, method="hub", visible_cm=vis)
+            d = round(size / 2 - vis, 1)
+        else:
+            if route == "B" and not ref_usable(e):
+                r["why"] = "size_varies"
+                continue
+            r.update(size_cm=size, method="top")
+            d = round(size - o["visible_cm"], 1)
         if d < MIN_DEPTH_CM:
             r["why"] = "visible_taller_than_size"
             continue
@@ -417,21 +557,39 @@ def ref_objects(s: dict, route: str) -> list[dict]:
     return out
 
 
-def _route_bv(s: dict, route: str) -> tuple[float | None, str | None, float | None]:
-    """(frame depth, abstain reason, spread) for route B or V."""
+def bv_frame(s: dict, route: str) -> dict:
+    """Route B or V for one frame: {depth, why, spread, used: [k], dropped: [k]}.
+    Objects more than MAX_REF_SPREAD_CM / 2 from the median are dropped as outliers
+    when a strict majority stays; otherwise the frame abstains (objects_disagree)."""
+    res = {"depth": None, "why": None, "spread": None, "used": [], "dropped": []}
     if "objects_b" not in s:
-        return None, "not_measured", None            # a row from before the general route B
+        res["why"] = "not_measured"                  # a row from before the general route B
+        return res
     objs = ref_objects(s, route)
     if not objs:
-        return None, "no_object_in_water", None
-    d = [o["depth_cm"] for o in objs if o["depth_cm"] is not None]
-    if not d:
+        res["why"] = "no_object_in_water"
+        return res
+    ok = [o for o in objs if o["depth_cm"] is not None]
+    if not ok:
         from collections import Counter
-        return None, Counter(o["why"] for o in objs).most_common(1)[0][0], None
-    spread = round(max(d) - min(d), 1)
-    if spread > MAX_REF_SPREAD_CM:
-        return None, "objects_disagree", spread
-    return round(float(np.median(d)), 1), None, spread
+        res["why"] = Counter(o["why"] for o in objs).most_common(1)[0][0]
+        return res
+    med = float(np.median([o["depth_cm"] for o in ok]))
+    keep = [o for o in ok if abs(o["depth_cm"] - med) <= MAX_REF_SPREAD_CM / 2]
+    if 2 * len(keep) <= len(ok) and len(ok) > 1:
+        res.update(why="objects_disagree", spread=round(max(o["depth_cm"] for o in ok)
+                                                         - min(o["depth_cm"] for o in ok), 1))
+        return res
+    d = [o["depth_cm"] for o in keep]
+    res.update(depth=round(float(np.median(d)), 1), spread=round(max(d) - min(d), 1),
+               used=[o["k"] for o in keep], dropped=[o["k"] for o in ok if o not in keep])
+    return res
+
+
+def _route_bv(s: dict, route: str) -> tuple[float | None, str | None, float | None]:
+    """(frame depth, abstain reason, spread) for route B or V."""
+    r = bv_frame(s, route)
+    return r["depth"], r["why"], r["spread"]
 
 
 def abstain_reason(s: dict, route: str = "A") -> str | None:
@@ -493,6 +651,14 @@ def overlay(rgb: np.ndarray, masks, draw: dict, s: dict, scale: int = 2) -> np.n
         for colour, thick in (((0, 0, 0), 3), ((255, 255, 255), 1)):
             cv2.putText(bgr, str(k), (x0 * scale + 2, top * scale + 12), cv2.FONT_HERSHEY_SIMPLEX, 0.45,
                         colour, thick, cv2.LINE_AA)
+    for o in s.get("objects_b", []):                       # people: keypoints used; wheels: hub row
+        for x, y, c in o.get("pose", []):
+            if c >= POSE_MIN_SCORE:
+                cv2.circle(bgr, (int(x * scale), int(y * scale)), 2, (0, 255, 255), -1)
+        hub = wheel_hub(o)
+        if hub is not None:
+            x0, _, x1, _ = o["box"]
+            cv2.line(bgr, (x0 * scale, int(hub * scale)), (x1 * scale, int(hub * scale)), (0, 255, 255), 1)
     for i, text in enumerate(lines):
         y = 16 + 16 * i
         cv2.putText(bgr, text, (6, y), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 0), 3, cv2.LINE_AA)
@@ -545,6 +711,29 @@ def read_frames(cfg: str) -> dict[tuple[str, int], dict]:
     return out
 
 
+class Pose:
+    """ViTPose (top-down): COCO keypoints [[x, y, score] x 17] per person box."""
+
+    def __init__(self, device: str) -> None:
+        import torch
+        from transformers import AutoProcessor, VitPoseForPoseEstimation
+        self.torch, self.device = torch, device
+        self.proc = AutoProcessor.from_pretrained(POSE_ID)
+        self.model = VitPoseForPoseEstimation.from_pretrained(POSE_ID).to(device).eval()
+
+    def __call__(self, image, boxes: list[list[int]]) -> list[list[list[float]]]:
+        if not boxes:
+            return []
+        xywh = [[x0, y0, x1 - x0 + 1, y1 - y0 + 1] for x0, y0, x1, y1 in boxes]
+        inp = self.proc(image, boxes=[xywh], return_tensors="pt").to(self.device)
+        with self.torch.inference_mode():
+            out = self.model(**inp, dataset_index=self.torch.zeros(len(xywh), dtype=self.torch.long,
+                                                                     device=self.device))   # 0 = COCO head
+        res = self.proc.post_process_pose_estimation(out, boxes=[xywh])[0]
+        return [[[round(float(x), 1), round(float(y), 1), round(float(c), 3)]
+                 for (x, y), c in zip(p["keypoints"].tolist(), p["scores"].tolist())] for p in res]
+
+
 def run(args) -> None:
     from verify_video_frames import pick_free_gpu  # sets CUDA_DEVICE_ORDER before torch starts
     import cv2
@@ -556,7 +745,8 @@ def run(args) -> None:
     cfg = config_id()
     shots, _ = scene_kept(choose_shots(args.n, args.seed), args.scene)
     done = read_frames(cfg)
-    todo = [s for s in shots if any((s["id"], j) not in done for j in range(FRAMES_PER_SHOT))]
+    todo = [s for s in shots if any((s["id"], j) not in done for j in range(FRAMES_PER_SHOT))
+            and all((PROJECT / p).exists() for p in frame_paths(s))]
     if args.limit:
         todo = todo[:args.limit]
     print(f"geometry_depth {cfg}: {len(todo)} of {len(shots)} shots to do", flush=True)
@@ -572,18 +762,19 @@ def run(args) -> None:
     t0 = time.time()
     moge = MoGeModel.from_pretrained(MOGE_ID).to(device).eval()
     seg = Segmenter(device)
+    pose = Pose(device)
     print(f"models loaded in {time.time() - t0:.0f} s", flush=True)
 
     import shutil
     for sub in ("overlays", "frames"):
-        (OUT_DIR / sub).mkdir(parents=True, exist_ok=True)
+        (OUT_DIR / img_dir(sub)).mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(0)
     with (OUT_DIR / "frames.jsonl").open("a", encoding="utf-8") as fh:
         for i, shot in enumerate(todo, 1):
             vid, num = shot["id"].split(":")
-            for j, rel in enumerate(shot["frames"]):
+            for j, rel in enumerate(frame_paths(shot)):
                 stem = f"{vid}_{num}_{j}.jpg"
-                shutil.copyfile(PROJECT / rel, OUT_DIR / "frames" / stem)   # unmasked, for the report
+                shutil.copyfile(PROJECT / rel, OUT_DIR / img_dir("frames") / stem)   # unmasked, for the report
                 t = time.time()
                 rgb = np.asarray(Image.open(PROJECT / rel).convert("RGB"))
                 row = {"id": shot["id"], "frame": j, "config": cfg, "size": [rgb.shape[1], rgb.shape[0]]}
@@ -601,7 +792,11 @@ def run(args) -> None:
                     stats, draw = measure(points, normals, valid, masks, rng, fy)
                     stats["fy_px"] = round(fy, 1)
                     stats["labels"] = masks.labels
-                    cv2.imwrite(str(OUT_DIR / "overlays" / stem), overlay(rgb, masks, draw, stats))
+                    people = [o for o in stats["objects_b"] if o["phrase"] == "person"]
+                    for o, kp in zip(people, pose(Image.fromarray(rgb), [o["box"] for o in people])):
+                        o["pose"] = kp
+                    cv2.imwrite(str(OUT_DIR / img_dir("overlays") / stem),
+                                overlay(rgb, masks, draw, stats, scale=2 if rgb.shape[1] < 640 else 1))
                 except Exception as e:  # noqa: BLE001 -- one bad frame must not stop the pilot
                     stats = {"error": f"{type(e).__name__}: {e}"}
                 stats["abstain"] = abstain_reason(stats, "A")   # B/V need object_sizes.py's labels first
@@ -694,7 +889,7 @@ def summary(scene: str = "real") -> dict:
         per_shot.append(line)
 
     res = {
-        "config": cfg, "segmenter": segmenter_id(), "moge": MOGE_ID,
+        "config": cfg, "frames_source": FRAME_SOURCE, "segmenter": segmenter_id(), "moge": MOGE_ID,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "scene_filter": scene, "shots_skipped_by_scene": scene_skipped,
         "shots": len(per_shot), "frames": len(per_shot) * FRAMES_PER_SHOT,
@@ -720,12 +915,13 @@ def summary(scene: str = "real") -> dict:
         "seconds_per_frame_median": med(secs),
         "per_shot": per_shot,
     }
-    tmp = OUT_DIR / "summary.json.tmp"
+    name = "summary.json" if FRAME_SOURCE == "scan" else f"summary_{FRAME_SOURCE}.json"
+    tmp = OUT_DIR / (name + ".tmp")
     with tmp.open("w", encoding="utf-8") as fh:
         json.dump(res, fh, indent=1)
         fh.flush()
         os.fsync(fh.fileno())
-    os.replace(tmp, OUT_DIR / "summary.json")
+    os.replace(tmp, OUT_DIR / name)
     return res
 
 

@@ -10,7 +10,9 @@ about each one, on the frame upscaled 3x with the object in a red box:
                    the ground in cm -- the VLM is NOT shown the size table;
   table (route B)  which entry of reference_sizes.json is it, from the WHOLE
                    table plus "none / cannot tell" -- labels only, never
-                   heights, and without the SAM 3 phrase (it anchored v1).
+                   heights, and without the SAM 3 phrase (it anchored v1);
+  vehicle          only when the table pick is none and the free answer names
+                   a vehicle: which vehicle type, with a close-up (v3).
 
 Neither question sees the other's answer or any height, so route V's sizes
 can be compared with the table's for the entries the VLM picked
@@ -45,8 +47,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from geometry_depth import (OUT_DIR, PROJECT, REF_TABLE, choose_shots, config_id, read_frames,  # noqa: E402
-                            scene_kept)
+from geometry_depth import (FRAME_SOURCE, OUT_DIR, PROJECT, REF_TABLE, choose_shots, config_id,  # noqa: E402
+                            frame_paths, img_dir, read_frames, scene_kept)
 
 PROMPT_FREE = (
     "Look at the object inside the red box in this photo.\n"
@@ -63,13 +65,29 @@ PROMPT_TABLE = (
 # v1 (objsize:5e36938d, 2026-11-05) named the SAM 3 phrase and offered only that phrase's
 # entries; the pick followed the detector (9 of 15 'bollard' picks were named something
 # else by the free question). v2 offers the whole table and does not name the phrase.
+PROMPT_VEHICLE = (
+    "The first image is a photo with a vehicle inside the red box; the second is a close-up of it. "
+    "Which type of vehicle is it? Answer with the letter only.\n{choices}\n"
+    "ZZ) cannot tell")
+# v3 (2026-11-10): the table question left 18 of the pilot's cars as "none" -- the VLM saw a car
+# but would not commit to a type among 30 entries. When the table pick is none and the VLM's OWN
+# free answer names a vehicle (never the detector's word), this focused question asks the type
+# among the vehicle entries only, with a close-up.
+VEHICLE_WORDS = re.compile(r"\b(car|cars|sedan|hatchback|suv|crossover|jeep|truck|pickup|van|minivan|"
+                           r"vehicle|bus|taxi|cab)\b", re.I)
+VEHICLE_PART_WORDS = re.compile(r"\b(wheel|wheels|tire|tires|tyre|tyres|rim|door|window|windows|mirror|"
+                                r"bumper|hood|roof|light|lights|plate|seat|loader|excavator|tractor)\b", re.I)
+VEHICLE_ENTRIES = [e for e in REF_TABLE["entries"]
+                   if e["id"].startswith(("car_", "pickup_", "minivan", "van_", "box_truck", "bus_"))]
 MAX_NEW_TOKENS = 60
-UPSCALE = 3
+UPSCALE = 3          # for frames under UPSCALE_BELOW_PX wide (the 320-px scan frames); wider
+UPSCALE_BELOW_PX = 640   # (native) frames are shown as they are. Every frame asked before
+                         # 2026-11-14 was < 640 px, so the prompt id (hashing UPSCALE) still holds.
 
 
 def prompt_id() -> str:
     labels = [(e["id"], e["label"], e["phrases"]) for e in REF_TABLE["entries"]]
-    return "objsize:" + hashlib.sha256(json.dumps([PROMPT_FREE, PROMPT_TABLE, UPSCALE, labels])
+    return "objsize:" + hashlib.sha256(json.dumps([PROMPT_FREE, PROMPT_TABLE, PROMPT_VEHICLE, UPSCALE, labels])
                                        .encode()).hexdigest()[:8]
 
 
@@ -101,6 +119,54 @@ def parse_letter(text: str, n: int) -> str | None:
     return found[-1] if found else None
 
 
+def carry_over(todo: list, cfg: str, pid: str) -> list:
+    """Copy answers for objects the VLM already saw: same shot, frame, SAM 3 phrase and box,
+    asked with the same prompt under an earlier geometry config on the same frames. The
+    question and the image the VLM got are identical, so asking again would only add noise.
+    Returns the objects still to ask; the copies carry `copied_from` (the earlier config)."""
+    if FRAME_SOURCE != "scan":
+        return todo
+    path = OUT_DIR / "object_labels.jsonl"
+    old_rows = {}
+    frames_old = {}
+    for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else []:
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if r.get("prompt_id") == pid and r.get("config") != cfg and "error" not in r:
+            old_rows[(r["config"], r["id"], r["frame"], r["k"])] = r
+    import shutil
+    from geometry_depth import read_frames as rf
+    for c in {k[0] for k in old_rows}:
+        for key, row in rf(c).items():
+            for o in row.get("objects_b", []):
+                lab = old_rows.get((c, key[0], key[1], o["k"]))
+                if lab:
+                    frames_old[(key[0], key[1], o["phrase"], tuple(o["box"]))] = (lab, o["k"])
+    left, n = [], 0
+    with path.open("a", encoding="utf-8") as fh:
+        for shot, j, rel, o in todo:
+            hit = frames_old.get((shot["id"], j, o["phrase"], tuple(o["box"])))
+            if hit is None:
+                left.append((shot, j, rel, o))
+                continue
+            lab, k_old = hit
+            row = dict(lab, config=cfg, k=o["k"], copied_from=lab["config"],
+                       at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+            vid, num = shot["id"].split(":")
+            src = OUT_DIR / "crops" / f"{vid}_{num}_{j}_{k_old}.jpg"
+            if src.exists():
+                shutil.copyfile(src, OUT_DIR / "crops" / f"{vid}_{num}_{j}_{o['k']}.jpg.tmp")
+                os.replace(OUT_DIR / "crops" / f"{vid}_{num}_{j}_{o['k']}.jpg.tmp",
+                           OUT_DIR / "crops" / f"{vid}_{num}_{j}_{o['k']}.jpg")
+            n += 1
+        fh.flush()
+    print(f"copied {n} answers from earlier configs (same frame, phrase, box, prompt)", flush=True)
+    return left
+
+
 def read_done() -> set[tuple]:
     path = OUT_DIR / "object_labels.jsonl"
     done = set()
@@ -127,11 +193,12 @@ def main() -> int:
     done = read_done()
     todo = []
     for shot in shots:
-        for j, rel in enumerate(shot["frames"]):
+        for j, rel in enumerate(frame_paths(shot)):
             row = frames.get((shot["id"], j))
             for o in (row or {}).get("objects_b", []):
                 if (shot["id"], j, o["k"], cfg, pid) not in done:
                     todo.append((shot, j, rel, o))
+    todo = carry_over(todo, cfg, pid)
     if args.limit:
         todo = todo[:args.limit]
     print(f"object_sizes {pid} on {cfg}: {len(todo)} objects to do", flush=True)
@@ -156,7 +223,8 @@ def main() -> int:
     vlm.load()
     print(f"VLM loaded on {device} in {time.monotonic() - t0:.0f} s", flush=True)
 
-    (OUT_DIR / "crops").mkdir(parents=True, exist_ok=True)
+    crops = OUT_DIR / img_dir("crops")
+    crops.mkdir(parents=True, exist_ok=True)
     with (OUT_DIR / "object_labels.jsonl").open("a", encoding="utf-8") as fh:
         for n, (shot, j, rel, o) in enumerate(todo, 1):
             vid, num = shot["id"].split(":")
@@ -166,14 +234,16 @@ def main() -> int:
                 with Image.open(PROJECT / rel) as im:
                     frame = im.convert("RGB")
                 x0, y0, x1, y1 = o["box"]
-                big = frame.resize((frame.width * UPSCALE, frame.height * UPSCALE), Image.BICUBIC)
-                ImageDraw.Draw(big).rectangle([x0 * UPSCALE - 3, y0 * UPSCALE - 3, x1 * UPSCALE + 3,
-                                               y1 * UPSCALE + 3], outline=(255, 0, 0), width=3)
+                up = UPSCALE if frame.width < UPSCALE_BELOW_PX else 1
+                big = frame.resize((frame.width * up, frame.height * up), Image.BICUBIC)
+                ImageDraw.Draw(big).rectangle([x0 * up - 3, y0 * up - 3, x1 * up + 3,
+                                               y1 * up + 3], outline=(255, 0, 0), width=3)
                 pad = max(4, (x1 - x0) // 3, (y1 - y0) // 3)
                 crop = frame.crop((max(0, x0 - pad), max(0, y0 - pad), min(frame.width, x1 + pad + 1),
                                    min(frame.height, y1 + pad + 1)))
-                crop.resize((crop.width * 4, crop.height * 4), Image.BICUBIC).save(
-                    OUT_DIR / "crops" / f"{vid}_{num}_{j}_{o['k']}.jpg", quality=90)
+                zoom = max(1, round(320 / max(crop.width, crop.height))) if up == 1 else 4
+                crop = crop.resize((crop.width * zoom, crop.height * zoom), Image.BICUBIC)
+                crop.save(crops / f"{vid}_{num}_{j}_{o['k']}.jpg", quality=90)
 
                 raw_free = vlm.generate_parts([big, PROMPT_FREE])
                 row.update(parse_free(raw_free), raw_free=raw_free)
@@ -184,6 +254,14 @@ def main() -> int:
                 letter = parse_letter(raw_table, len(cands))
                 row.update(letter=letter, raw_table=raw_table,
                            entry=cands[ls.index(letter)]["id"] if letter in ls else None)
+                said = row.get("vlm_object") or ""
+                if row["entry"] is None and VEHICLE_WORDS.search(said) and not VEHICLE_PART_WORDS.search(said):
+                    vs = letters(len(VEHICLE_ENTRIES))
+                    raw_v = vlm.generate_parts([big, crop, PROMPT_VEHICLE.format(
+                        choices="\n".join(f"{l}) {e['label']}" for l, e in zip(vs, VEHICLE_ENTRIES)))])
+                    lv = parse_letter(raw_v, len(VEHICLE_ENTRIES))
+                    row.update(raw_vehicle=raw_v, entry_vehicle=VEHICLE_ENTRIES[vs.index(lv)]["id"]
+                               if lv in vs else None)
             except Exception as exc:  # noqa: BLE001 -- one bad object must not stop the run
                 row["error"] = f"{type(exc).__name__}: {exc}"
             row["at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -192,7 +270,7 @@ def main() -> int:
             if n % 25 == 0 or n == len(todo) or n <= 3:
                 print(f"  [{n}/{len(todo)}] {shot['id']} f{j} #{o['k']} {o['phrase']}: "
                       f"{row.get('vlm_object')!r} top {row.get('vlm_top_cm')} cm visible={row.get('top_visible')}"
-                      f" | table {row.get('entry')}", flush=True)
+                      f" | table {row.get('entry')} vehicle {row.get('entry_vehicle')}", flush=True)
     return 0
 
 

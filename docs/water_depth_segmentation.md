@@ -595,6 +595,124 @@ is not stable between questions, and that is what route V's spread (28 cm)
 reflects. Not yet a rule: abstaining when the two answers name different
 objects.
 
+### Coverage step 1: contact seam, car type, outliers (2026-11-10)
+
+Diagnosis first (SAM 3 rerun on all 138 frames, measuring how far below each
+instance the water starts): of 128 frames with water, only 60 had a reference
+object counted "in water", although SAM 3 had found one in 44 more. SAM leaves
+a 3-6 px seam between an object's mask and the water mask (the waterline
+itself, splash, shadow), and the rule wanted water within 3 px. Allowing 6 px:
+75 frames; 10 px: 80. A further ~23 frames have only non-table things in the
+water (tree trunks, buildings, poles, walls, stairs); ~23 have nothing at all.
+
+Three changes, config `geo:04ed7f18`, prompt `objsize:cc8afede`:
+
+1. **Seam** (`SEAM_PX = 6`): per mask column, the first water row within 6 px
+   below the column's bottom; waterline = middle of the seam; the seam width
+   and cm per pixel are stored, so each object carries its +- uncertainty.
+2. **Vehicle-type question**: when the table pick is "none" and the VLM's own
+   free answer names a vehicle (not a part: wheel, door, window, loader ...),
+   ask which vehicle type, with a close-up, among the vehicle entries only.
+   Asked for 32 objects: sedan 17, small SUV 2, full pickup 1, can't tell 12.
+   The sedan share is high -- worth checking on the page that it is not a
+   default answer.
+3. **Outliers dropped, not the frame**: objects more than 12.5 cm from the
+   median are dropped when a strict majority stays; otherwise the frame still
+   abstains. Dropped in 5 frames (B) and 9 (V); shown struck through on the page.
+
+| | before (geo:299e6b18) | after (geo:04ed7f18) |
+|---|---|---|
+| frames with a reference object in water | 60 | 75 |
+| objects in water | 182 | 266 |
+| route B frames / shots answered | 23 / 12 | **32 / 19** |
+| route V frames / shots answered | 27 / 18 | **41 / 25** |
+| B vs V, same frame | 9 frames, median abs diff 15 cm | 19 frames, 10 cm |
+| VLM size vs table (objects, median abs diff) | 109, 15 cm | 155, 10 cm |
+
+Within-shot spread (shots answered on all 3 frames, only 3 per route): B
+10.8 cm (VLM C1 on the same shots 20.0), V 15.5 cm (C1 5.0) -- too few shots
+to read anything into. Remaining object losses (B): not in table 69, top
+hidden 41 (mostly car wheels under the arch), size varies 32 (people),
+visible taller than size 22.
+
+Next candidates (built in step 2, below): pose keypoints for people (waterline as a
+fraction of body height), wheel centre instead of tyre top, native-resolution
+frames. Not built: standard building features (stair risers, block / brick courses).
+
+### Coverage step 2: people by keypoints, tyres by hub, native frames (2026-11-14)
+
+Two new ways to read an object, used only where "size - visible height" cannot be:
+
+1. **People: pose keypoints** (`POSE_ID = usyd-community/vitpose-plus-base`,
+   ViTPose top-down on every "person" box, run inside `geometry_depth.py`).
+   Each keypoint above the person's waterline sits at a known share of standing
+   height (Drillis & Contini: nose 0.90, shoulder 0.818, hip 0.52, knee 0.285,
+   ankle 0.039), plus the head top (mask top, 1.0) when the VLM says the top is
+   visible. Fitting row against share and reading off the waterline row gives the
+   share of the body under water; depth = share x stature (table 170 cm for B, the
+   VLM's height for V). The stature's spread now scales with depth (150-190 cm =
+   +-12% of the depth) and MoGe's scale is not used. Gates: keypoint score >= 0.5,
+   box >= 25 px tall, shoulders seen and hips or head top, landmarks spanning
+   >= 0.18 of the body, shoulder-hip line within 30 deg of vertical, and no
+   confident knee / ankle below the waterline (then the mask's waterline is not
+   where the legs enter the water). B uses people only this way; V falls back to
+   the VLM's height - visible when the keypoints fail.
+2. **Tyres with a hidden top: the hub** (`wheel_hub`). The mask's per-row width
+   (now stored for tyre / wheel masks) is widest at the hub when the hub is above
+   water and the arch cuts the top above it; the hub is half the diameter above
+   the ground, so depth = diameter / 2 - (waterline - hub row) x cm per px. Gates:
+   the widest row >= 2 rows from the visible top and from the waterline, top and
+   bottom rows <= 0.9 of the widest.
+
+Plus answers carried over: `object_sizes.py` copies an earlier answer when the
+object is the same (shot, frame, SAM 3 phrase, box) under the same prompt -- all
+266 objects matched, so the VLM was not re-asked (rows carry `copied_from`).
+
+320-px scan frames, config `geo:97b6f4e6` (step 1 was `geo:04ed7f18`):
+
+| | step 1 | step 2 |
+|---|---|---|
+| route B frames / shots answered | 32 / 19 | **37 / 21** |
+| route V frames / shots answered | 41 / 25 | **44 / 25** |
+| shots answered on all 3 frames (B / V) | 3 / 3 | 4 / 4 |
+| B vs V, same frame | 19 frames, median abs diff 10 cm | 25 frames, 6.7 cm |
+| B objects with a depth: top / hub / keypoints | 96 / -- / -- | 96 / 18 / 10 |
+
+People measured by keypoints look steady across a shot's frames (one shot
+100-104 cm on all three frames, another 117-120 cm) -- steady, not checked.
+People still lost (B, 37 picked as "adult person"): 8 the free question calls a
+car / door (identity conflict, no keypoints because SAM 3's phrase was not
+"person"), 6 too small at 320 px, 3 legs below the waterline, 2 torso not seen.
+Remaining B losses overall: not in table 84 (now counted before "top hidden"),
+visible taller than size 22, top hidden 7.
+
+**Native frames** (`native_frames.py`): each pilot video downloaded once (a
+temporary file, deleted after), the scan's own timestamps re-grabbed at the
+format the scan downloads (<= 720p), saved under `geometry/native/`. Many pilot
+videos are small natively (portrait 360 x 640, 568 x 320), so the gain differs
+per shot. Runs as its own config (`GEO_FRAMES=native`), page `report_native.html`.
+All 50 videos downloaded (one 403 retried and passed; no block), 150 frames:
+1280 x 720 for 25 videos, 360 x 640 for 12, the rest 406-960 px wide. Config
+`geo:c7fd7194`, the VLM asked fresh (285 objects; native frames are not
+upscaled, crops are).
+
+| (46 shots after the scene filter) | 320-px scan (step 2) | native |
+|---|---|---|
+| frames with a reference object in water | 75 | 90 |
+| objects in water | 266 | 285 |
+| route B frames / shots answered | 37 / 21 | **43 / 25** |
+| route V frames / shots answered | 44 / 25 | **63 / 31** |
+| shots answered on all 3 frames (B / V) | 4 / 4 | 6 / 9 |
+| within-shot spread, median (B / V; VLM C1 same shots) | 9.1 / 13.5 (12.5 / 7.5) | 5.7 / 16.5 (10.0 / 10.0) |
+| B vs V, same frame | 25 frames, 6.7 cm | 37 frames, 5.3 cm |
+| VLM size vs table (objects, median abs diff, inside range) | 155, 10 cm, 50% | 168, 6 cm, 58% |
+| B objects with a depth: top / hub / keypoints | 96 / 18 / 10 | 118 / 20 / 5 |
+
+Same shot, both resolutions: B on 18 shots, native - scan median +6.7 cm (abs
+7.9); V on 24 shots, median +0.3 cm (abs 10.1). Fewer people pass the keypoint
+gates at native (5 vs 10) -- not yet looked into (the VLM was asked again, so
+`top_visible`, which decides whether the head top is used, can differ).
+
 ## Dry-scene calibration (2026-11-03)
 
 Question: can SAM 3 + MoGe-2 measure objects of known size correctly? Tested

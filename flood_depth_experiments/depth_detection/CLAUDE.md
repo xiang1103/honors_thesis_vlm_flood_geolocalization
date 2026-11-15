@@ -14,7 +14,13 @@ overriding another:
   (mask top to its own waterline, rows x MoGe distance / focal).
 - **V (VLM size)**: the same, with the VLM's own height estimate, asked
   separately and without the table.
-- B / V per frame = median over usable objects; abstain if they spread > 25 cm.
+- B / V per frame = median over usable objects after dropping those > 12.5 cm from
+  the median (if a strict majority stays; else abstain `objects_disagree`).
+- An object is "in water" if >= 3 of its mask columns have water within `SEAM_PX`
+  (6) below; the waterline is mid-seam, the seam stored as uncertainty.
+- Per object `method`: `top` (size - visible), `pose` (people: ViTPose keypoints
+  -> share of stature under water x stature; B uses people only this way),
+  `hub` (tyre with its top hidden: diameter / 2 - hub row to waterline).
 
 ## Files and run order
 
@@ -36,6 +42,7 @@ python3 flood_depth_experiments/depth_detection/calibrate_dry.py --summary     #
 | `object_sizes.py` | VLM per object: free (what, top visible, height) and table (which entry, whole table, no phrase) |
 | `calibrate_dry.py` | measures known-size objects on non-flood frames: MoGe scale and mask error |
 | `make_report.py` | the local viewer page |
+| `native_frames.py` | re-grabs the pilot's frames at native resolution (<= 720p; video downloaded to a temp dir, deleted) into `geometry/native/`; then run steps 1-4 with `GEO_FRAMES=native` (own config, `report_native.html`, `summary_native.json`) |
 
 Outputs, `scrape_data/experiments/flood_depth/geometry/`: `shots.jsonl` (the 50
 pilot shots, written once), `frames.jsonl` (one row per shot, frame, config),
@@ -46,20 +53,21 @@ summaries are in their own subfolders / `summary_<name>.json` -- keep them.
 ## Ids and resume
 
 - Geometry rows are keyed by `config_id()` (hash of every geometry setting and
-  `segmenter_id()`); current `geo:299e6b18`. Changing anything there is a new
+  `segmenter_id()`); current `geo:97b6f4e6` (pose + tyre widths, 2026-11-14; native frames: `config_id("native")`). Changing anything there is a new
   config: a full rerun, old rows kept. Readers use the current config only.
 - Object labels are keyed `(id, frame, k, config, prompt_id)`. `k` is the
   object's index in that config's `objects_b`, so labels are only valid for
-  the config they were made on. Current prompt `objsize:f97f4307`; the first,
-  anchored one (`objsize:5e36938d`) is kept for comparison, not scored.
+  the config they were made on -- but `object_sizes.py` copies an answer to a new
+  config when shot, frame, phrase and box are identical (`copied_from`). Current prompt `objsize:cc8afede` (adds the vehicle-type question); earlier
+  ones (`objsize:5e36938d` anchored, `objsize:f97f4307`) are kept, not scored.
 - Abstain rules and the size table are applied at read time: change them and
   re-run `--summary` + `make_report.py`.
 
 ## Gotchas (all measured, see the doc)
 
-- **Frames are 320 x 180.** Resolution is the main limit on route B (wheels
-  read 0.76 x true, IQR ~0.4) -- native-resolution frames are the biggest open
-  lever, possible now that downloads work again.
+- **Scan frames are 320 px wide** (native re-grabs: `native_frames.py`; many pilot videos are only 360 x 640 or 568 x 320 natively). Resolution is the main limit on route B (wheels
+  read 0.76 x true, IQR ~0.4). Native frames (2026-11-14, `geo:c7fd7194`): B 21 -> 25
+  shots, V 25 -> 31 of 46; the 320-px config stays the default (`GEO_FRAMES` unset).
 - **SAM 3's phrase is not the object's identity** (most "bollard" masks were
   other things). Do not map phrase -> table entry directly.
 - **Do not lead the VLM**: naming the detector's word or offering only its
