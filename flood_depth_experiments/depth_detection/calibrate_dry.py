@@ -68,8 +68,18 @@ from sample_items import FRAMES_DIR  # noqa: E402
 from scan_shots import LEDGER_DIR, frame_path, read_ledger  # noqa: E402
 from scene_filter import read_scenes, SKIP as SCENE_SKIP  # noqa: E402
 
-OUT_DIR = GEO_DIR / "calibration"
+CAL_DIR = GEO_DIR / "calibration"
+OUT_DIR = CAL_DIR                     # per depth model: moge2 here (the first run), others in <name>/
 KEY_FRAME = 1
+
+#: Metric 3D models compared on the same frames and the same SAM 3 masks (2026-11-14).
+#: Each gives a metric depth per pixel AND its own focal length (the frames carry no
+#: camera data), which is what routes B/V need: size = pixels x distance / focal.
+DEPTH_MODELS = {
+    "moge2": MOGE_ID,                                   # point map + normals + intrinsics
+    "depthpro": "apple/DepthPro-hf",                    # depth + field of view (transformers)
+    "unidepth": "lpiccinelli/unidepth-v2-vitl14",       # point map + intrinsics (unidepth package)
+}
 
 #: class -> (SAM 3 phrase, {measure: nominal metres})
 REFERENCES = {
@@ -181,6 +191,78 @@ def nominal(cls: str, key: str) -> float:
 
 
 # --------------------------------------------------------------------------
+# depth models: rgb (HxWx3 uint8) -> points (HxWx3, m, OpenCV axes), normals, valid, fx, fy
+# --------------------------------------------------------------------------
+
+def normals_from_points(points: np.ndarray) -> np.ndarray:
+    """Unit surface normals from a point map (cross product of its image gradients),
+    turned to face the camera -- for models that give no normals."""
+    du = np.gradient(points, axis=1)
+    dv = np.gradient(points, axis=0)
+    n = np.cross(dv, du)
+    n /= np.linalg.norm(n, axis=-1, keepdims=True) + 1e-9
+    flip = (n * points).sum(-1) > 0                      # should point back towards the camera
+    n[flip] *= -1
+    return np.nan_to_num(n)
+
+
+def backproject(depth: np.ndarray, fx: float, fy: float, cx: float, cy: float) -> np.ndarray:
+    h, w = depth.shape
+    u, v = np.meshgrid(np.arange(w) + 0.5, np.arange(h) + 0.5)
+    return np.stack([(u - cx) * depth / fx, (v - cy) * depth / fy, depth], -1)
+
+
+def load_depth(name: str, device: str):
+    import torch
+    if name == "moge2":
+        from moge.model.v2 import MoGeModel
+        moge = MoGeModel.from_pretrained(MOGE_ID).to(device).eval()
+
+        def run_moge(rgb):
+            h, w = rgb.shape[:2]
+            with torch.inference_mode():
+                out = moge.infer(torch.tensor(rgb / 255.0, dtype=torch.float32, device=device).permute(2, 0, 1))
+            points = np.nan_to_num(out["points"].float().cpu().numpy())
+            normals = np.nan_to_num(out["normal"].float().cpu().numpy())
+            valid = out["mask"].cpu().numpy().astype(bool) & (np.abs(points).sum(-1) > 0)
+            K = out["intrinsics"].float().cpu().numpy()
+            return points, normals, valid, float(K[0, 0]) * w, float(K[1, 1]) * h
+        return run_moge
+    if name == "depthpro":
+        from PIL import Image
+        from transformers import DepthProForDepthEstimation, DepthProImageProcessorFast
+        proc = DepthProImageProcessorFast.from_pretrained(DEPTH_MODELS[name])
+        model = DepthProForDepthEstimation.from_pretrained(DEPTH_MODELS[name]).to(device).eval()
+
+        def run_dp(rgb):
+            h, w = rgb.shape[:2]
+            inp = proc(images=Image.fromarray(rgb), return_tensors="pt").to(device)
+            with torch.inference_mode():
+                out = model(**inp)
+            post = proc.post_process_depth_estimation(out, target_sizes=[(h, w)])[0]
+            depth = post["predicted_depth"].float().cpu().numpy()
+            f = float(post["focal_length"])                          # pixels, at the target size
+            points = backproject(depth, f, f, w / 2, h / 2)
+            valid = np.isfinite(depth) & (depth > 0)
+            return np.nan_to_num(points), normals_from_points(points), valid, f, f
+        return run_dp
+    if name == "unidepth":
+        from unidepth.models import UniDepthV2
+        model = UniDepthV2.from_pretrained(DEPTH_MODELS[name]).to(device).eval()
+
+        def run_ud(rgb):
+            with torch.inference_mode():
+                out = model.infer(torch.from_numpy(rgb).permute(2, 0, 1).to(device))
+            points = out["points"][0].permute(1, 2, 0).float().cpu().numpy()
+            K = out["intrinsics"][0].float().cpu().numpy()
+            valid = np.isfinite(points).all(-1) & (points[..., 2] > 0)
+            points = np.nan_to_num(points)
+            return points, normals_from_points(points), valid, float(K[0, 0]), float(K[1, 1])
+        return run_ud
+    raise SystemExit(f"unknown depth model {name}")
+
+
+# --------------------------------------------------------------------------
 # run
 # --------------------------------------------------------------------------
 
@@ -206,8 +288,8 @@ def choose_frames(n: int, seed: int) -> list[dict]:
     return pool[:n] if n else pool
 
 
-def read_done() -> dict[str, dict]:
-    path = OUT_DIR / "frames.jsonl"
+def read_done(folder: Path | None = None) -> dict[str, dict]:
+    path = (folder or OUT_DIR) / "frames.jsonl"
     out = {}
     if path.exists():
         for line in path.read_text(encoding="utf-8").splitlines():
@@ -239,12 +321,16 @@ def save_crop(rgb: np.ndarray, mask: np.ndarray, cls: str, name: str, label: str
 
 def run(args) -> None:
     from verify_video_frames import pick_free_gpu  # sets CUDA_DEVICE_ORDER before torch starts
-    import torch
     from PIL import Image
-    from moge.model.v2 import MoGeModel
     from segment import Segmenter
 
-    frames = choose_frames(args.n, args.seed)
+    if args.depth_model == "moge2":
+        frames = choose_frames(args.n, args.seed)
+    else:
+        # exactly the moge2 run's frames (re-drawing would pick other shots: the ledger has grown),
+        # and only those where SAM 3 found a reference and no water -- detection does not
+        # depend on the depth model, so the other frames cannot add a measurement
+        frames = [{"id": i, "path": r["path"]} for i, r in read_done(CAL_DIR).items() if "instances" in r]
     done = read_done()
     todo = [f for f in frames if f["id"] not in done]
     if args.limit:
@@ -258,7 +344,7 @@ def run(args) -> None:
         if gpu is None:
             raise SystemExit("no GPU with 20 GiB free")
         device = f"cuda:{gpu}"
-    moge = MoGeModel.from_pretrained(MOGE_ID).to(device).eval()
+    depth_model = load_depth(args.depth_model, device)
     seg = Segmenter(device)
     phrases = [p for p, _ in REFERENCES.values()] + CONTEXT
     by_phrase = {p: c for c, (p, _) in REFERENCES.items()}
@@ -280,14 +366,7 @@ def run(args) -> None:
                 if row["water_frac"] >= 0.01:
                     row["skipped"] = "water"
                 elif refs:
-                    with torch.inference_mode():
-                        out = moge.infer(torch.tensor(rgb / 255.0, dtype=torch.float32, device=device)
-                                         .permute(2, 0, 1))
-                    points = np.nan_to_num(out["points"].float().cpu().numpy())
-                    normals = np.nan_to_num(out["normal"].float().cpu().numpy())
-                    valid = out["mask"].cpu().numpy().astype(bool) & (np.abs(points).sum(-1) > 0)
-                    K = out["intrinsics"].float().cpu().numpy()
-                    fx, fy = float(K[0, 0]) * w, float(K[1, 1]) * h
+                    points, normals, valid, fx, fy = depth_model(rgb)
                     ground = _erode(ctx["road"] | ctx["sidewalk"]) & ~ctx["car"] & valid
                     plane = fit_ground_plane(points[ground], normals[ground], rng) if ground.sum() else None
                     g, g_basis = estimate_gravity(normals[valid], plane[0] if plane else None)
@@ -368,7 +447,7 @@ def summary(scene: str = "real") -> dict:
                                    inst.get("crop", f"{row['id'].replace(':', '_')}_{k}")))
     res = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "moge": MOGE_ID, "segmenter": "sam3",
+        "depth_model": DEPTH_MODELS[MODEL], "segmenter": "sam3",
         "scene_filter": scene, "frames_by_scene": dict(scene_counts.most_common()),
         "frames": len(rows),
         "frames_skipped_water": sum(1 for r in rows if r.get("skipped") == "water"),
@@ -415,6 +494,42 @@ def make_sheets(sheet: dict[str, list[tuple[float, str]]], per_sheet: int = 80) 
         cv2.imwrite(str(OUT_DIR / f"sheet_{cls.replace(' ', '_')}.jpg"), grid)
 
 
+MODEL = "moge2"
+
+
+def compare() -> int:
+    """Measured / nominal per model, on the frames every model has measured."""
+    runs = {m: read_done(CAL_DIR if m == "moge2" else CAL_DIR / m) for m in DEPTH_MODELS}
+    runs = {m: r for m, r in runs.items() if r}
+    scenes = read_scenes()
+    common = set.intersection(*[{i for i, row in r.items() if row.get("instances")} for r in runs.values()])
+    common = {i for i in common if scenes.get(i) not in SCENE_SKIP}
+    print(f"{len(common)} frames measured by all of {', '.join(runs)} (scene filter applied)\n")
+    keys = ["wheel:diameter_2d", "wheel:diameter_ellipse", "wheel:hub_height", "license plate:width_2d",
+            "license plate:height_2d", "stop sign:width_2d", "fire hydrant:height_2d", "curb:height_2d"]
+    print(f"{'measure':26s}" + "".join(f"{m:>28s}" for m in runs))
+    out = {"frames": len(common), "models": list(runs), "measures": {}}
+    for key in keys:
+        cls, meas = key.split(":")
+        cells, out["measures"][key] = [], {}
+        for m, r in runs.items():
+            ratios = [inst["m"][meas] / nominal(cls, meas) for i in sorted(common)
+                      for inst in r[i]["instances"] if inst["cls"] == cls and not inst["reject"]
+                      and meas in inst["m"]]
+            st = _stats(ratios)
+            out["measures"][key][m] = st
+            cells.append(f"{st.get('median_ratio', '-')!s:>8} iqr {st.get('iqr_ratio', '-')!s:>5} "
+                         f"w20 {st.get('within_20pct', '-')!s:>5} n{st['n']:<4}")
+        print(f"{key:26s}" + "".join(f"{c:>28s}" for c in cells))
+    tmp = CAL_DIR / "compare.json.tmp"
+    with tmp.open("w", encoding="utf-8") as fh:
+        json.dump(out, fh, indent=1)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, CAL_DIR / "compare.json")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--n", type=int, default=1000, help="frames (one dry shot per video, default %(default)s)")
@@ -422,9 +537,17 @@ def main() -> int:
     ap.add_argument("--device", default="free", help="'free' = GPU with the most free memory, or cuda:N")
     ap.add_argument("--limit", type=int, default=None, help="only this many frames (smoke test)")
     ap.add_argument("--summary", action="store_true", help="only re-score stored frames, no GPU")
+    ap.add_argument("--depth-model", default="moge2", choices=list(DEPTH_MODELS),
+                    help="3D model; moge2 writes calibration/, the others calibration/<name>/")
+    ap.add_argument("--compare", action="store_true", help="table of every model's summary, no GPU")
     ap.add_argument("--scene", default="real", choices=["real", "all"],
                     help="real = score without frames the scene filter flags (default); all = every frame")
     args = ap.parse_args()
+    global OUT_DIR, MODEL
+    MODEL = args.depth_model
+    OUT_DIR = CAL_DIR if MODEL == "moge2" else CAL_DIR / MODEL
+    if args.compare:
+        return compare()
     if not args.summary:
         run(args)
     res = summary(args.scene)
