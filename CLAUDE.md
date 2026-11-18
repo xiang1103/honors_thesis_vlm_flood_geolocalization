@@ -213,6 +213,20 @@ has no coordinates, or has `in_ny = null` is still written with its labels; the
 cut is a threshold applied by the reader. The only videos that never reach the
 file are NEW ones failing playability (counted in the run log).
 
+## Social-media-view flood SHOTS (owner, 2026-11-18)
+
+`data/youtube_social_shots.json`: one row per flood SHOT whose camera view looks
+like social-media footage (close to the scene, filming it directly -- the VIEW
+decides, not who filmed it). Derived from the shot scan + scene filter +
+`viewpoint_filter.py`; regenerated in full by `export_social_shots.py`, never
+edited. Rule: flood shot, not AI, scene `direct`, social answer yes. Record
+shape approved by the owner: ids + timestamps + labels, NO pixels -- fields
+`SHOT_FIELDS` in `export_social_shots.py` (`shot_id`, `video_id`, `shot`,
+`start_s`, `end_s`, `duration_s`, `frame_times_s`, `source_url`, `embed_url`
+with `?start=&end=`, `published_utc`, `orientation`, `flood`, `scene`,
+`social`, `in_ny`, `in_nyc`, `social_prompt_id`, `model`, `labelled_at`).
+Details: `flood_depth_experiments/scene_split/CLAUDE.md`, "Social-media view".
+
 ## Videos: how flood relevance and New York are decided
 
 Owner's decisions and the reasoning behind them:
@@ -254,6 +268,7 @@ someone has to remember, and never by hand-editing the JSON.
 | `data/news/news_scrape_results.json`, `data/news/verified_images_news.json` | `data/news/meta_data.json` | `make_metadata.py` | `refresh_quietly()` at the end of `scrape.py`, `verify_images_vlm.py`, `dedupe.py` |
 | `data/youtube_videos.json` | `data/youtube_videos_meta_data.json` | `make_youtube_metadata.py` | `refresh()` at the end of `youtube_scrape.py` |
 | `data/youtube_flood_videos.json` (derived) | `data/youtube_flood_videos_meta_data.json` | `make_youtube_metadata.py` | `export()` in `export_flood_videos.py`, called by `youtube_scrape.py` |
+| `data/youtube_social_shots.json` (derived) | `data/youtube_social_shots_meta_data.json` | `flood_depth_experiments/scene_split/export_social_shots.py` | end of `viewpoint_filter.py`; or run the export alone |
 
 Rules:
 

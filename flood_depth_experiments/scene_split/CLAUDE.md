@@ -13,6 +13,8 @@ check, speed, YouTube blocks, proxy) are recorded in
 | `methods.py` | shot-boundary methods (transnetv2, autoshot) and `combine` |
 | `compare_shot_detectors.py` | one-video side-by-side of detectors (the 2026-10-14 experiment) |
 | `scene_filter.py` | VLM label per shot: A direct view, B studio, C multi-picture, D filmed screen, E through glass, F graphic |
+| `viewpoint_filter.py` | VLM yes/no per flood shot, all 3 frames at once: does the view look like social-media footage (close, direct)? |
+| `export_social_shots.py` | the social-view dataset: flood + not AI + scene direct + social yes -> `data/youtube_social_shots.json` + metadata; run by `viewpoint_filter.py` at the end |
 
 Outputs:
 - `scrape_data/youtube_shot_scan/shard_<i>of<n>.jsonl` -- the ledger, one line
@@ -33,6 +35,29 @@ measured 8-25% of true size). `SKIP` = B-F; `skip_ids()` is what
 Unlabelled shots are kept. Known gap: some "direct" shots still break MoGe's
 scale (79 wheels under 5 m measured ~0.09); a geometric second check is
 proposed, not built.
+
+## Social-media view (owner, 2026-11-18)
+
+Goal: a dataset of flood shots that look like social-media footage. Owner's
+definition: decided by the VIEW -- camera close to the scene, filming it
+directly -- not by who filmed or uploaded it (channel names were rejected as
+a signal), not limited to phone footage (a phone view is a strong sign, not a
+requirement), and no street required. Through-glass views do not count; that
+cut comes from the scene filter, not the prompt. The prompt is deliberately
+general (a detailed one becomes limiting) and tells the model to ignore
+logos / captions / news banners.
+
+Prompt check on 60 shots (2026-11-18): the model leans on frame shape
+(vertical 11 yes / 5 no, landscape 8 / 36) and says no to some close
+landscape news-camera shots; the owner reviewed the yes/no frames and accepted
+the current prompt as is. Do not re-tune it without asking.
+
+Record = ids + timestamps + labels, no pixels (owner-approved). Labels in
+`scrape_data/experiments/flood_depth/social_view/labels_*.jsonl`, keyed
+`(id, prompt_id)`.
+
+    python3 flood_depth_experiments/scene_split/viewpoint_filter.py --shard 0/3 --device cuda:0   # x3
+    python3 flood_depth_experiments/scene_split/export_social_shots.py                            # dataset alone
 
 ## YouTube
 
