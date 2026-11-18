@@ -717,6 +717,34 @@ gates at native (5 vs 10) -- not yet looked into (the VLM was asked again, so
 `summary.json` are native; the 320-px run is `report_scan.html` / `summary_scan.json`
 (`GEO_FRAMES=scan`).
 
+### Second depth model: routes BU / VU on UniDepth v2 (2026-11-18)
+
+Owner: use MoGe-2 and UniDepth v2 side by side (the dry calibration below
+puts them level on native frames). `geometry_depth.py` runs UniDepth v2
+(`DEPTH2_ID`) on every frame next to MoGe-2; every object in water also gets
+`dist_m_u`, `cm_per_px_u`, `visible_cm_u` (median over the same mask). Routes
+**BU / VU** are B / V with those numbers: same SAM 3 masks, same objects, same
+VLM labels, same pose / hub methods -- only distance and focal change. Route A
+stays MoGe-2 (it needs normals). Config `geo:b50935f3` (native); the VLM
+was not asked again: `object_sizes.py` carried all 285 answers over (carry-over
+now works on native frames too, matched on frame size as well).
+
+| route | frames / shots answered | within-shot spread | geometry - C4 (abs) | geometry - C5 (abs) |
+|---|---|---|---|---|
+| B (MoGe-2) | 43 / 25 | 5.7 cm | -13.5 (27.9), n 21 | -7.7 (23.5) |
+| BU (UniDepth) | 43 / 25 | 18.5 cm | -14.9 (25.4), n 21 | -12.5 (22.9) |
+| V (MoGe-2) | 63 / 31 | 16.5 cm | -15.7 (38.6), n 27 | -10.0 (50.1) |
+| VU (UniDepth) | 55 / 33 | 17.9 cm | -19.4 (37.4), n 28 | -21.8 (32.5) |
+
+Same frame, two depth models: **B - BU median -2.4 cm (abs 4.3) over 37
+frames; V - VU 0.0 (abs 6.1) over 52.** The depth model moves a frame's answer
+by ~4-6 cm, about as much as the size source does (B - V abs 5.3; BU - VU
+abs 7.5). B and V answer the same frames as before (MoGe-2 rows unchanged).
+VU answers 8 fewer frames but 2 more shots than V: with other visible heights
+some objects pass or fail `visible_taller_than_size` and the outlier rule.
+BU's within-shot spread is larger (18.5 vs 5.7 cm, few shots with all 3
+frames answered).
+
 ## Dry-scene calibration (2026-11-03)
 
 Question: can SAM 3 + MoGe-2 measure objects of known size correctly? Tested

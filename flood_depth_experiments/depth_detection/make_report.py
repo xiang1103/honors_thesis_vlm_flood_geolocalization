@@ -28,7 +28,9 @@ from scene_filter import SKIP, read_scenes  # noqa: E402
 
 ROUTES = [("A", "water level − dry-ground plane"),
           ("B", "table size − visible height"),
-          ("V", "VLM's size − visible height")]
+          ("V", "VLM's size − visible height"),
+          ("BU", "route B, UniDepth v2 distances"),
+          ("VU", "route V, UniDepth v2 distances")]
 #: full_5cm's shot-level conditions (C1 is per frame, shown in the frame columns)
 VLM_SHOT_CONDITIONS = [("C2", "3 frames together"), ("C3", "+ uploader text"),
                        ("C4", "+ typical object heights"), ("C5", "+ detector boxes")]
@@ -57,7 +59,7 @@ const boxes = document.querySelectorAll('nav input');
 for (const box of boxes) box.addEventListener('change', () => {
   const on = {}; boxes.forEach(b => on[b.value] = b.checked);
   document.querySelectorAll('.shot').forEach(s => {
-    const hide = (on.A && !s.dataset.a) || (on.B && !s.dataset.b) || (on.V && !s.dataset.v)
+    const hide = (on.A && !s.dataset.a) || (on.B && !s.dataset.b) || (on.V && !s.dataset.v) || (on.BU && !s.dataset.bu) || (on.VU && !s.dataset.vu)
       || (on.real && s.dataset.skip);
     s.style.display = hide ? 'none' : '';
   });
@@ -67,6 +69,7 @@ for (const box of boxes) box.addEventListener('change', () => {
 
 #: abstain codes -> plain words (frame level and object level)
 REASONS = {
+    "no_second_depth": "no UniDepth depth on this object",
     "no_water": "no flood water found",
     "error": "processing error",
     "not_measured": "not measured (older run)",
@@ -134,7 +137,9 @@ def objects_table(sid: str, frames: dict) -> str:
             continue
         b = {o["k"]: o for o in ref_objects(r, "B")}
         v = {o["k"]: o for o in ref_objects(r, "V")}
-        drop = {"B": set(bv_frame(r, "B")["dropped"]), "V": set(bv_frame(r, "V")["dropped"])}
+        bu = {o["k"]: o for o in ref_objects(r, "BU")}
+        vu = {o["k"]: o for o in ref_objects(r, "VU")}
+        drop = {x: set(bv_frame(r, x)["dropped"]) for x in ("B", "V", "BU", "VU")}
         vid, num = sid.split(":")
         for o in r["objects_b"]:
             k = o["k"]
@@ -161,13 +166,17 @@ def objects_table(sid: str, frames: dict) -> str:
                 f"<td>{ent}</td><td class='num'>{vsz}</td>"
                 f"<td class='num'>{o['visible_cm']:g} <span class='muted'>({o['visible_px']:g} px, {o['dist_m']:g} m"
                 + (f", seam {o['seam_px']:g} px ≈ ±{o['seam_px'] * o['cm_per_px'] / 2:.0f} cm" if o.get("seam_px") else "")
-                + f")</span></td><td class='num'>{dcell(b[k], 'B')}</td><td class='num'>{dcell(v[k], 'V')}</td></tr>")
+                + f")</span></td><td class='num'>{dcell(b[k], 'B')}</td><td class='num'>{dcell(v[k], 'V')}</td>"
+                + (f"<td class='num'>{o['visible_cm_u']:g} <span class='muted'>({o['dist_m_u']:g} m)</span></td>"
+                   if "visible_cm_u" in o else "<td class='num muted'>–</td>")
+                + f"<td class='num'>{dcell(bu[k], 'BU')}</td><td class='num'>{dcell(vu[k], 'VU')}</td></tr>")
     if not rows:
         return "<p class='muted'>No reference object standing in water in any frame.</p>"
     return (f"<details><summary>Objects in water used by routes B / V ({len(rows)})</summary><table class='obj'><tr><th>frame</th><th>#</th><th>object</th><th>SAM 3 phrase</th>"
             "<th>VLM: what it is</th><th>top visible</th><th>table entry (VLM's pick) → size</th>"
             "<th class='num'>VLM size cm</th><th class='num'>visible cm</th><th class='num'>B depth cm</th>"
-            "<th class='num'>V depth cm</th></tr>" + "".join(rows) + "</table></details>")
+            "<th class='num'>V depth cm</th><th class='num'>visible cm, UniDepth</th>"
+            "<th class='num'>BU depth cm</th><th class='num'>VU depth cm</th></tr>" + "".join(rows) + "</table></details>")
 
 
 def main() -> int:
@@ -255,6 +264,8 @@ def main() -> int:
     out.append("<h2>Shots</h2><nav><label><input type='checkbox' value='A'> only shots route A answers</label>"
                "<label><input type='checkbox' value='B'> only shots route B answers</label>"
                "<label><input type='checkbox' value='V'> only shots route V answers</label>"
+               "<label><input type='checkbox' value='BU'> only shots route BU answers</label>"
+               "<label><input type='checkbox' value='VU'> only shots route VU answers</label>"
                "<label><input type='checkbox' value='real'> hide scene-filtered shots</label></nav>")
 
     def answered(sid: str, route: str) -> bool:

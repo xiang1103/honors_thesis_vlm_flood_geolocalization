@@ -18,6 +18,8 @@ overriding another:
   the median (if a strict majority stays; else abstain `objects_disagree`).
 - An object is "in water" if >= 3 of its mask columns have water within `SEAM_PX`
   (6) below; the waterline is mid-seam, the seam stored as uncertainty.
+- **BU / VU**: B / V with UniDepth v2's distance and focal (`DEPTH2_ID`; per object
+  `*_u` fields), same masks and labels; route A stays MoGe-2 only.
 - Per object `method`: `top` (size - visible), `pose` (people: ViTPose keypoints
   -> share of stature under water x stature; B uses people only this way),
   `hub` (tyre with its top hidden: diameter / 2 - hub row to waterline).
@@ -53,12 +55,12 @@ summaries are in their own subfolders / `summary_<name>.json` -- keep them.
 ## Ids and resume
 
 - Geometry rows are keyed by `config_id()` (hash of every geometry setting and
-  `segmenter_id()`); current `geo:97b6f4e6` (pose + tyre widths, 2026-11-14; native frames: `config_id("native")`). Changing anything there is a new
+  `segmenter_id()`); current native `geo:b50935f3` (+ UniDepth v2 as second depth, 2026-11-18; before: `geo:c7fd7194`, scan `geo:97b6f4e6`). Changing anything there is a new
   config: a full rerun, old rows kept. Readers use the current config only.
 - Object labels are keyed `(id, frame, k, config, prompt_id)`. `k` is the
   object's index in that config's `objects_b`, so labels are only valid for
   the config they were made on -- but `object_sizes.py` copies an answer to a new
-  config when shot, frame, phrase and box are identical (`copied_from`). Current prompt `objsize:cc8afede` (adds the vehicle-type question); earlier
+  config when shot, frame, frame size, phrase and box are identical (`copied_from`; scan and native). Current prompt `objsize:cc8afede` (adds the vehicle-type question); earlier
   ones (`objsize:5e36938d` anchored, `objsize:f97f4307`) are kept, not scored.
 - Abstain rules and the size table are applied at read time: change them and
   re-run `--summary` + `make_report.py`.

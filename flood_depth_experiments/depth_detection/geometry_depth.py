@@ -105,6 +105,10 @@ REF_PHRASES = sorted({p for e in REF_TABLE["entries"] for p in e["phrases"]})
 OUT_DIR = DEPTH_DIR / "geometry"
 VLM_DIR = DEPTH_DIR / "full_5cm"
 MOGE_ID = "Ruicheng/moge-2-vitl-normal"
+#: Second depth model for routes B/V (owner, 2026-11-18: "use both"). Same masks, same
+#: objects, same VLM labels; only distance and focal length come from it -> routes BU / VU.
+#: Route A (plane, needs normals) stays MoGe-2 only. Dry calibration: docs, "Other depth models".
+DEPTH2_ID = "lpiccinelli/unidepth-v2-vitl14"
 
 UP0 = np.array([0.0, -1.0, 0.0])      # camera "up" (OpenCV y points down)
 GROUND_NORMAL_MAX_DEG = 40            # ground pixels: normal within this of UP0
@@ -133,7 +137,7 @@ DEDUP_IOU = 0.6                       # two phrases' masks overlapping more = on
 MAX_VLM_SIZE_CM = 1000.0              # route V: a VLM size above this (or <= 0) is not an answer
 MAX_REF_SPREAD_CM = 25.0              # routes B/V: objects kept within +-half of this of the median;
                                       # the rest are dropped as outliers if a majority is kept
-ROUTES = ("A", "B", "V")              # A plane, B table sizes, V VLM sizes
+ROUTES = ("A", "B", "V", "BU", "VU")  # A plane, B table sizes, V VLM sizes; BU / VU = B / V on UniDepth v2
 
 # People (2026-11-14): a person's height varies too much for "size - visible", but WHERE on
 # the body the water reaches does not: ViTPose keypoints above the water give the body's
@@ -174,7 +178,7 @@ def config_id(frames: str | None = None) -> str:
     parts = [MOGE_ID, segmenter_id(), GROUND_NORMAL_MAX_DEG, PLANE_MAX_TILT_DEG,
              SLOPE_MAX_DEG, RANSAC_ITERS, WATERLINE_PX, VERTICAL_MAX_COS,
              MAX_RANGE_M, "route-b-objects-seam", REF_PHRASES, MIN_OBJ_PX, MIN_OBJ_WATER_PX, SEAM_PX,
-             MAX_OBJECTS, DEDUP_IOU, "pose+widths", POSE_ID]
+             MAX_OBJECTS, DEDUP_IOU, "pose+widths", POSE_ID, "depth2", DEPTH2_ID]
     if frames != "scan":
         parts.append(f"frames:{frames}")
     return "geo:" + hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:8]
@@ -283,7 +287,7 @@ def _pct(v: np.ndarray, q: float) -> float | None:
 
 
 def measure(points: np.ndarray, normals: np.ndarray, valid: np.ndarray, masks, rng,
-            fy: float) -> tuple[dict, dict]:
+            fy: float, second=None) -> tuple[dict, dict]:
     """One frame -> (stored numbers, drawing info). Heights are along gravity, metres;
     fy = MoGe's vertical focal length in pixels (route B)."""
     h, w = valid.shape
@@ -298,7 +302,7 @@ def measure(points: np.ndarray, normals: np.ndarray, valid: np.ndarray, masks, r
                "ground_px": int(ground.sum())}
     draw = {"contact": np.zeros((h, w), bool), "shore": np.zeros((h, w), bool),
             "obj_line": np.zeros((h, w), bool), "objects": []}
-    route_b(s, draw, points, valid, masks, fy)
+    route_b(s, draw, points, valid, masks, fy, second)
 
     plane = fit_ground_plane(points[ground], normals[ground], rng) if ground.sum() else None
     plane_n = plane_d = None
@@ -361,10 +365,13 @@ def measure(points: np.ndarray, normals: np.ndarray, valid: np.ndarray, masks, r
     return s, draw
 
 
-def route_b(s: dict, draw: dict, points: np.ndarray, valid: np.ndarray, masks, fy: float) -> None:
+def route_b(s: dict, draw: dict, points: np.ndarray, valid: np.ndarray, masks, fy: float,
+            second=None) -> None:
     """Routes B/V, geometry part: every object that can be a reference and stands in
     water -> its visible height (mask top to its own waterline). No size is assumed
-    here; the size comes later from the table (B) or the VLM (V)."""
+    here; the size comes later from the table (B) or the VLM (V).
+    second = (points, valid, fy) of the second depth model: the same objects also get
+    dist_m_u / cm_per_px_u / visible_cm_u (routes BU / VU)."""
     h = masks.water.shape[0]
     kept, objs = [], []
     for phrase, score, m in sorted(masks.instances, key=lambda x: -x[1]):
@@ -401,6 +408,13 @@ def route_b(s: dict, draw: dict, points: np.ndarray, valid: np.ndarray, masks, f
                      "cm_per_px": round(cm_px, 2),
                      "dist_m": round(z, 2), "visible_cm": round((line - top + 1) * cm_px, 1),
                      "top_at_edge": top == 0})
+        if second is not None:
+            p2, v2, fy2 = second
+            m2 = m & v2
+            if m2.sum() >= MIN_OBJ_PX:
+                z2 = float(np.median(p2[m2][:, 2]))
+                objs[-1].update(dist_m_u=round(z2, 2), cm_per_px_u=round(z2 / fy2 * 100, 2),
+                                visible_cm_u=round((line - top + 1) * z2 / fy2 * 100, 1))
         if phrase in ("tire", "wheel"):                   # per-row mask width, top to waterline
             objs[-1]["widths"] = [int(m[y].sum()) for y in range(top, int(line))]
         draw["obj_line"] |= wet
@@ -508,7 +522,15 @@ def ref_objects(s: dict, route: str) -> list[dict]:
     method: 'top' (size - visible height), 'pose' (people: fraction under water x stature),
     'hub' (tyres with the top hidden: diameter / 2 - hub to waterline)."""
     out = []
+    second = route.endswith("U")
+    route = route[0]                              # BU / VU: the logic of B / V, the second depth
     for o in s.get("objects_b", []):
+        if second:
+            if "visible_cm_u" not in o:
+                out.append({"k": o["k"], "phrase": o["phrase"], "visible_cm": None, "size_cm": None,
+                            "entry": None, "method": None, "depth_cm": None, "why": "no_second_depth"})
+                continue
+            o = dict(o, visible_cm=o["visible_cm_u"], cm_per_px=o["cm_per_px_u"], dist_m=o["dist_m_u"])
         lab = object_labels().get((s.get("id"), s.get("frame"), o["k"]))
         r = {"k": o["k"], "phrase": o["phrase"], "visible_cm": o["visible_cm"], "size_cm": None,
              "entry": None, "method": None, "depth_cm": None, "why": None}
@@ -605,7 +627,7 @@ def abstain_reason(s: dict, route: str = "A") -> str | None:
         return "error"
     if s.get("water_frac", 0) < 0.01:
         return "no_water"
-    if route in ("B", "V"):
+    if route != "A":
         return _route_bv(s, route)[1]
     if "plane_resid_cm" not in s:
         return "no_dry_ground"
@@ -769,6 +791,8 @@ def run(args) -> None:
     moge = MoGeModel.from_pretrained(MOGE_ID).to(device).eval()
     seg = Segmenter(device)
     pose = Pose(device)
+    from calibrate_dry import load_depth            # rgb -> (points, normals, valid, fx, fy)
+    depth2 = load_depth("unidepth", device)
     print(f"models loaded in {time.time() - t0:.0f} s", flush=True)
 
     import shutil
@@ -795,8 +819,11 @@ def run(args) -> None:
                     normals = np.nan_to_num(normals)
                     masks = seg(Image.fromarray(rgb))
                     fy = float(out["intrinsics"][1, 1]) * rgb.shape[0]   # normalised -> pixels
-                    stats, draw = measure(points, normals, valid, masks, rng, fy)
+                    p2, _, v2, _, fy2 = depth2(rgb)
+                    v2 = v2 & (np.linalg.norm(p2, axis=-1) < MAX_RANGE_M)
+                    stats, draw = measure(points, normals, valid, masks, rng, fy, (p2, v2, fy2))
                     stats["fy_px"] = round(fy, 1)
+                    stats["fy_px_u"] = round(fy2, 1)
                     stats["labels"] = masks.labels
                     people = [o for o in stats["objects_b"] if o["phrase"] == "person"]
                     for o, kp in zip(people, pose(Image.fromarray(rgb), [o["box"] for o in people])):
@@ -849,7 +876,8 @@ def summary(scene: str = "real") -> dict:
         return round(statistics.median(x), 1) if x else None
 
     per_shot, secs, gaps = [], [], []
-    pairs = {("A", "B"): [], ("A", "V"): [], ("B", "V"): []}
+    pairs = {("A", "B"): [], ("A", "V"): [], ("B", "V"): [], ("B", "BU"): [], ("V", "VU"): [],
+             ("BU", "VU"): []}
     routes = {r: {"reasons": Counter(), "spread": [], "c1_same": [], "vs_c4": [], "vs_c5": [], "shots": 0}
               for r in ROUTES}
     c1_spread_all = []
@@ -896,6 +924,7 @@ def summary(scene: str = "real") -> dict:
 
     res = {
         "config": cfg, "frames_source": FRAME_SOURCE, "segmenter": segmenter_id(), "moge": MOGE_ID,
+        "depth2": DEPTH2_ID,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "scene_filter": scene, "shots_skipped_by_scene": scene_skipped,
         "shots": len(per_shot), "frames": len(per_shot) * FRAMES_PER_SHOT,

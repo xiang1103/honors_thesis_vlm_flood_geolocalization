@@ -123,9 +123,8 @@ def carry_over(todo: list, cfg: str, pid: str) -> list:
     """Copy answers for objects the VLM already saw: same shot, frame, SAM 3 phrase and box,
     asked with the same prompt under an earlier geometry config on the same frames. The
     question and the image the VLM got are identical, so asking again would only add noise.
-    Returns the objects still to ask; the copies carry `copied_from` (the earlier config)."""
-    if FRAME_SOURCE != "scan":
-        return todo
+    Returns the objects still to ask; the copies carry `copied_from` (the earlier config).
+    Same image = same frame size too (scan and native frames of a shot share ids)."""
     path = OUT_DIR / "object_labels.jsonl"
     old_rows = {}
     frames_old = {}
@@ -138,16 +137,19 @@ def carry_over(todo: list, cfg: str, pid: str) -> list:
             old_rows[(r["config"], r["id"], r["frame"], r["k"])] = r
     import shutil
     from geometry_depth import read_frames as rf
+    size_now = {key: tuple(row.get("size") or ()) for key, row in rf(cfg).items()}
     for c in {k[0] for k in old_rows}:
         for key, row in rf(c).items():
             for o in row.get("objects_b", []):
                 lab = old_rows.get((c, key[0], key[1], o["k"]))
                 if lab:
-                    frames_old[(key[0], key[1], o["phrase"], tuple(o["box"]))] = (lab, o["k"])
+                    frames_old[(key[0], key[1], tuple(row.get("size") or ()), o["phrase"],
+                                tuple(o["box"]))] = (lab, o["k"])
     left, n = [], 0
     with path.open("a", encoding="utf-8") as fh:
         for shot, j, rel, o in todo:
-            hit = frames_old.get((shot["id"], j, o["phrase"], tuple(o["box"])))
+            hit = frames_old.get((shot["id"], j, size_now.get((shot["id"], j), ()), o["phrase"],
+                                  tuple(o["box"])))
             if hit is None:
                 left.append((shot, j, rel, o))
                 continue
@@ -156,11 +158,12 @@ def carry_over(todo: list, cfg: str, pid: str) -> list:
                        at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
             vid, num = shot["id"].split(":")
-            src = OUT_DIR / "crops" / f"{vid}_{num}_{j}_{k_old}.jpg"
-            if src.exists():
-                shutil.copyfile(src, OUT_DIR / "crops" / f"{vid}_{num}_{j}_{o['k']}.jpg.tmp")
-                os.replace(OUT_DIR / "crops" / f"{vid}_{num}_{j}_{o['k']}.jpg.tmp",
-                           OUT_DIR / "crops" / f"{vid}_{num}_{j}_{o['k']}.jpg")
+            crops = OUT_DIR / img_dir("crops")
+            src = crops / f"{vid}_{num}_{j}_{k_old}.jpg"
+            dst = crops / f"{vid}_{num}_{j}_{o['k']}.jpg"
+            if src.exists() and src != dst:
+                shutil.copyfile(src, dst.with_suffix(".jpg.tmp"))
+                os.replace(dst.with_suffix(".jpg.tmp"), dst)
             n += 1
         fh.flush()
     print(f"copied {n} answers from earlier configs (same frame, phrase, box, prompt)", flush=True)
