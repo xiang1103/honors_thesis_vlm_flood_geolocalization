@@ -791,6 +791,42 @@ objects are too few pixels for a centimetre-level measurement. Route B
 (and route A) should be re-tested on native-resolution frames once YouTube
 downloads work again; the calibration is a one-command rerun on them.
 
+### Other depth models on the same frames (2026-11-18)
+
+`calibrate_dry.py --depth-model {depthpro,unidepth}` re-measures the 539 frames
+where the MoGe-2 run found a reference and no water (same SAM 3 masks, only the
+depth and focal change); `--compare` prints all models on the frames each has
+done (`calibration/compare.json`). Scene filter on: 451 frames, 320-px scan
+frames. Measured / nominal, median (IQR), share within 20 %:
+
+| measure | n | MoGe-2 | Depth Pro (`apple/DepthPro-hf`) | UniDepth v2 (ViT-L) |
+|---|---|---|---|---|
+| wheel diameter, 2d | 872 | 0.72 (0.51) 39 % | 0.37 (0.33) 6 % | 0.84 (0.56) 32 % |
+| wheel diameter, ellipse | 872 | 0.76 (0.45) 38 % | 0.41 (0.31) 6 % | 0.89 (0.53) 36 % |
+| wheel hub height | ~800 | 0.70 (0.71) 23 % | 0.45 (0.49) 13 % | 0.85 (1.03) 22 % |
+| licence plate width, 2d | 230 | 1.03 (0.46) 50 % | 0.58 (0.38) 15 % | 1.13 (0.66) 36 % |
+| licence plate height, 2d | 230 | 1.19 (0.44) 38 % | 0.66 (0.41) 28 % | 1.29 (0.64) 29 % |
+| stop sign width, 2d | 32 | 0.72 (0.55) 28 % | 0.48 (0.34) 3 % | 0.96 (0.78) 16 % |
+| fire hydrant height, 2d | 12 | 0.91 (0.90) 33 % | 0.60 (0.42) 25 % | 1.09 (0.53) 33 % |
+| curb height, 2d | 304 | 4.8 | 2.5 | 6.7 (unusable for all, see above) |
+
+- **Depth Pro reads everything at about half size** (~0.55x MoGe-2, every
+  class). Not a conversion bug: transformers' post-processing matches Apple's
+  code, and in it the focal length cancels out of size = px x depth / focal, so
+  the size is the model's own depth. Likely cause, untested: it resizes every
+  input to 1536 px, ~5x for these 320-px frames.
+- **UniDepth v2 reads ~10-15 % larger than MoGe-2** -- closer to nominal on
+  wheels, further on plates -- with a wider spread (IQR up to 1.0).
+- **MoGe-2 has the tightest spread and the most readings within 20 %** on
+  every class with n > 30, so it stays the pipeline's depth model.
+- Not yet done: the same comparison on native-resolution frames (needs the
+  dry frames' videos re-downloaded, transiently).
+
+Setup notes: UniDepth is installed `--no-deps` (`unidepth-0.1`, plus timm,
+h5py, tables, tabulate, termcolor, trimesh); it imports `wandb` for training
+logs, which is not installed (needs pydantic) -- `load_depth()` puts an empty
+stand-in in `sys.modules`. xformers is optional and not installed.
+
 ## Scene filter (2026-11-04)
 
 `flood_depth_experiments/scene_split/scene_filter.py`: the local VLM (thinking

@@ -40,7 +40,7 @@ python3 flood_depth_experiments/depth_detection/calibrate_dry.py --summary     #
 | `geometry_depth.py` | MoGe-2, plane, gravity, waterline, route A; B/V objects; `ref_objects`, `abstain_reason`, `depth_answer`, `summary`, `vlm_size_check` |
 | `reference_sizes.json` | the size table: 30 entries, top height + range + basis + source + SAM 3 phrases. Edit it and re-run `--summary` -- no GPU rerun |
 | `object_sizes.py` | VLM per object: free (what, top visible, height) and table (which entry, whole table, no phrase) |
-| `calibrate_dry.py` | measures known-size objects on non-flood frames: MoGe scale and mask error |
+| `calibrate_dry.py` | measures known-size objects on non-flood frames: MoGe scale and mask error. `--depth-model depthpro|unidepth` re-measures the moge2 run's frames with another depth model (`calibration/<model>/`), `--compare` puts them side by side (2026-11-18: MoGe-2 tightest; Depth Pro ~0.5x on 320-px frames) |
 | `make_report.py` | the local viewer page |
 | `native_frames.py` | re-grabs the pilot's frames at native resolution (<= 720p; video downloaded to a temp dir, deleted) into `geometry/native/`; run it first for new shots. **Native is the default** (`DEFAULT_FRAMES`, 2026-11-14); `GEO_FRAMES=scan` runs steps 1-4 on the 320-px scan frames (own config, `report_scan.html`, `summary_scan.json`) |
 

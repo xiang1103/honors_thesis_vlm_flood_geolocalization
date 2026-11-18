@@ -247,6 +247,15 @@ def load_depth(name: str, device: str):
             return np.nan_to_num(points), normals_from_points(points), valid, f, f
         return run_dp
     if name == "unidepth":
+        import importlib.machinery
+        import types
+        # unidepth imports wandb (training logs only); wandb is not in the env (it needs
+        # pydantic). Inference never calls it, so an empty stand-in is enough; it carries a
+        # spec because accelerate probes find_spec("wandb"). xformers is optional.
+        if "wandb" not in sys.modules:
+            stub = types.ModuleType("wandb")
+            stub.__spec__ = importlib.machinery.ModuleSpec("wandb", None)
+            sys.modules["wandb"] = stub
         from unidepth.models import UniDepthV2
         model = UniDepthV2.from_pretrained(DEPTH_MODELS[name]).to(device).eval()
 
