@@ -849,6 +849,46 @@ h5py, tables, tabulate, termcolor, trimesh); it imports `wandb` for training
 logs, which is not installed (needs pydantic) -- `load_depth()` puts an empty
 stand-in in `sys.modules`. xformers is optional and not installed.
 
+### Zoom-and-segment: is the mask edge SAM 3's grid? (2026-11-18)
+
+Small wheels read short (ellipse: 0.72 under 10 px, 1.02 over 40 px, under
+MoGe-2 and UniDepth alike), so the scale is right and the loss is in the
+mask. SAM 3 resizes every image to 1008 x 1008 and predicts masks on a 288 x
+288 grid: on a 569 x 320 frame a cell is ~2 px wide. `Segmenter.zoom()` re-runs
+SAM 3 on a crop around one instance (box + 1x its size each side, so a wheel
+keeps its car) and returns the mask at the crop's 1008-px scale; edges land
+between original pixels. Prompt = phrase + the instance's box: phrase alone
+scored 0.1-0.4 on crops and matched 4 of 20; with the box ~0.9, IoU ~0.8.
+`calibrate_dry.py --zoom` measures each instance with both masks, same depth,
+same distance, same shape checks (paired; `<model dir>/zoom/zoom_report.json`).
+MoGe-2; zoom matched 1,448 of 1,450 instances (320 px) and 207 of 208 (native).
+
+| measure, object size | 320 px: full -> zoomed | native: full -> zoomed |
+|---|---|---|
+| wheel ellipse, all | 0.76 (38 %) -> 0.80 (43 %), n 871 | 0.76 (44 %) -> 0.79 (44 %), n 122 |
+| wheel ellipse, < 10 px | 0.71 (33 %) -> 0.77 (40 %), n 517 | 0.72 (27 %) -> 0.72 (32 %), n 22 |
+| wheel ellipse, 10-20 px | 0.81 (43 %) -> 0.83 (43 %), n 243 | 0.70 (30 %) -> 0.69 (26 %), n 46 |
+| wheel diameter 2d, all | 0.72 (39 %) -> 0.68 (36 %) | 0.73 (39 %) -> 0.70 (34 %) |
+| licence plate width, all | 1.03 (50 %) -> 1.02 (49 %), n 230 | 0.92 (55 %) -> 0.92 (51 %), n 49 |
+
+(median measured / nominal, within 20 % in brackets)
+
+- **Zooming barely moves anything.** Small wheels on 320-px frames gain ~0.05
+  on the ellipse fit; the 2d extent gets slightly worse; native frames and
+  plates do not change. SAM 3's grid is a small part of the shortfall.
+- **Much of the shortfall is not mask edges.** Split by distance, wheels read
+  ~1.04 when >= 20 px at 10-20 m and 0.92 at 10-20 px beyond 20 m, but 0.1-0.57
+  under 10 m: a "wheel" a few pixels wide 5 m away is not a car wheel (toys,
+  logos, screens, a hub cap). These drag the medians; in flood frames the VLM's
+  identity question is the check against them. What remains on genuinely small
+  wheels (0.75 at < 10 px beyond 20 m) is the image itself: blur, compression,
+  the tyre's dark lower edge merging with its shadow -- zooming cannot add that.
+- Possible bias: the box prompt comes from the coarse mask and may pull the
+  zoomed mask towards it. Text alone was not usable on crops, so untested.
+- **Not added to the pipeline** (one extra SAM 3 pass per object for ~0.05).
+  Better levers: a minimum object size, and the edge uncertainty (+-1 px at
+  the top and at the waterline, in cm) shown next to every B/V answer.
+
 ## Scene filter (2026-11-04)
 
 `flood_depth_experiments/scene_split/scene_filter.py`: the local VLM (thinking
