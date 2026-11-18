@@ -75,6 +75,7 @@ OUT_DIR = CAL_DIR                     # per depth model: moge2 here (the first r
 NATIVE_DIR = CAL_DIR / "native"
 NATIVE_FRAMES = NATIVE_DIR / "frames"
 NATIVE = False
+ZOOM = False                          # --zoom: also re-segment each instance on a crop (Segmenter.zoom)
 KEY_FRAME = 1
 
 #: Metric 3D models compared on the same frames and the same SAM 3 masks (2026-11-14).
@@ -167,6 +168,38 @@ def measure_instance(cls: str, mask: np.ndarray, points: np.ndarray, valid: np.n
         m["height_2d"], m["height_3d"] = height_2d, height_3d
     r["m"] = {k: round(v, 3) for k, v in m.items()}
     return r
+
+
+def measure_zoom(cls: str, mask: np.ndarray, zoomed, points: np.ndarray, valid: np.ndarray,
+                 fx: float, fy: float, g: np.ndarray, plane) -> dict:
+    """The 2d measures of measure_instance from a Segmenter.zoom mask: pixel extents
+    in original-frame pixels (fractional), the SAME distance (median over the full-frame
+    mask's interior) -- so only the mask edges change."""
+    zm, scale, (x0, y0), _ = zoomed
+    inner = _erode(mask) & valid
+    if inner.sum() < MIN_POINTS:
+        inner = mask & valid
+    z = float(np.median(points[inner][:, 2]))
+    ys, xs = np.nonzero(zm)
+    w_px, h_px = (xs.max() - xs.min() + 1) / scale, (ys.max() - ys.min() + 1) / scale
+    m = {}
+    if cls == "wheel":
+        e = _ellipse(zm)
+        if e:
+            m["diameter_ellipse"] = e["major_px"] / scale * z / fy
+            if plane is not None:
+                cy, cx = int(round(y0 + e["cy"] / scale)), int(round(x0 + e["cx"] / scale))
+                if 0 <= cy < valid.shape[0] and 0 <= cx < valid.shape[1] and valid[cy, cx]:
+                    n, d = plane[0], plane[1]
+                    m["hub_height"] = float((points[cy, cx] @ n - d) / (n @ g))
+        m["diameter_2d"] = h_px * z / fy
+    elif cls in ("fire hydrant", "curb"):
+        m["height_2d"] = h_px * z / fy
+    elif cls == "stop sign":
+        m["width_2d"] = w_px * z / fx
+    elif cls == "license plate":
+        m["width_2d"], m["height_2d"] = w_px * z / fx, h_px * z / fy
+    return {k: round(v, 3) for k, v in m.items()}
 
 
 def shape_ok(cls: str, inst: dict) -> str | None:
@@ -409,7 +442,7 @@ def run(args) -> None:
         log = NATIVE_FRAMES / "frames.jsonl"
         rows = [json.loads(l) for l in log.read_text().splitlines() if l.strip()] if log.exists() else []
         frames = list({r["id"]: {"id": r["id"], "path": r["path"]} for r in rows if r.get("path")}.values())
-    elif args.depth_model == "moge2":
+    elif args.depth_model == "moge2" and not ZOOM:
         frames = choose_frames(args.n, args.seed)
     else:
         # exactly the moge2 run's frames (re-drawing would pick other shots: the ledger has grown),
@@ -464,6 +497,11 @@ def run(args) -> None:
                             continue
                         inst.update(cls=cls, score=score, reject=shape_ok(cls, inst),
                                     crop=f"{fr['id'].replace(':', '_')}_{k}")
+                        if ZOOM:
+                            zoomed = seg.zoom(Image.fromarray(rgb), mask, q)
+                            inst["zoom"] = zoomed and {"iou": zoomed[3], "scale": round(zoomed[1], 1)}
+                            if zoomed:
+                                inst["m_zoom"] = measure_zoom(cls, mask, zoomed, points, valid, fx, fy, g, plane)
                         row["instances"].append(inst)
                         main = next(iter(inst["m"].items()), None)
                         label = (f"{main[0].split('_')[0][:4]} {main[1]:.2f}m d{inst['dist_m']:.0f}"
@@ -582,6 +620,43 @@ def make_sheets(sheet: dict[str, list[tuple[float, str]]], per_sheet: int = 80) 
 MODEL = "moge2"
 
 
+def zoom_report() -> int:
+    """Full-frame mask vs zoomed mask, paired: the same instances (shape checks
+    passed on the full-frame mask, zoom found), by the object's size in pixels."""
+    scenes = read_scenes()
+    rows = [r for r in read_done().values() if r.get("instances") and scenes.get(r["id"]) not in SCENE_SKIP]
+    insts = [i for r in rows for i in r["instances"] if not i["reject"]]
+    print(f"{len(rows)} frames, {len(insts)} instances passing shape checks, "
+          f"zoom found {sum(1 for i in insts if i.get('zoom'))}\n")
+    keys = ["wheel:diameter_ellipse", "wheel:diameter_2d", "wheel:hub_height", "license plate:width_2d",
+            "license plate:height_2d", "stop sign:width_2d", "fire hydrant:height_2d"]
+    out = {}
+    print(f"{'measure':26s}{'px':>8s}{'full frame':>30s}{'zoomed':>30s}")
+    for key in keys:
+        cls, meas = key.split(":")
+        pairs = [(i["px"], i["m"][meas], i["m_zoom"][meas]) for i in insts
+                 if i["cls"] == cls and meas in i["m"] and meas in i.get("m_zoom", {})]
+        out[key] = {}
+        for lo, hi in [(0, 1e9)] + PX_BINS:
+            sel = [p for p in pairs if lo <= p[0] < hi]
+            if not sel:
+                continue
+            a = _stats([p[1] / nominal(cls, meas) for p in sel])
+            b = _stats([p[2] / nominal(cls, meas) for p in sel])
+            name = "all" if hi == 1e9 and lo == 0 else _bin(lo, PX_BINS)
+            out[key][name] = {"full": a, "zoom": b}
+            cell = lambda st: f"{st['median_ratio']:>6} iqr {st['iqr_ratio']:>5} w20 {st['within_20pct']:>5}"
+            print(f"{key if name == 'all' else '':26s}{name:>8s}{cell(a):>30s}{cell(b):>30s}  n{len(sel)}")
+    dest = OUT_DIR / "zoom_report.json"
+    tmp = dest.with_suffix(".json.tmp")
+    with tmp.open("w", encoding="utf-8") as fh:
+        json.dump(out, fh, indent=1)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, dest)
+    return 0
+
+
 def compare(native: bool = False) -> int:
     """Measured / nominal per model, on the frames every model has measured.
     native: the native-resolution runs, next to the 320-px runs on the same frames."""
@@ -637,13 +712,18 @@ def main() -> int:
     ap.add_argument("--native", type=int, default=None, metavar="N",
                     help="native resolution: grab N of the moge2 run's frames (downloads, ~20 s each), "
                          "then run / --summary / --compare on them, outputs in calibration/native/")
+    ap.add_argument("--zoom", action="store_true",
+                    help="also re-segment every instance on a crop (Segmenter.zoom) and measure both; "
+                         "the moge2 run's frames (or --native's), outputs in <model dir>/zoom/, "
+                         "ends with the paired full-frame vs zoomed table")
     ap.add_argument("--scene", default="real", choices=["real", "all"],
                     help="real = score without frames the scene filter flags (default); all = every frame")
     args = ap.parse_args()
-    global OUT_DIR, MODEL, NATIVE
+    global OUT_DIR, MODEL, NATIVE, ZOOM
     MODEL = args.depth_model
     NATIVE = args.native is not None
-    OUT_DIR = model_dir(MODEL, NATIVE)
+    ZOOM = args.zoom
+    OUT_DIR = model_dir(MODEL, NATIVE) / ("zoom" if ZOOM else "")
     if args.compare:
         return compare(NATIVE)
     if NATIVE and not args.summary:          # grab first, one process at a time (shared log)
@@ -652,6 +732,8 @@ def main() -> int:
             return code
     if not args.summary:
         run(args)
+    if ZOOM:
+        return zoom_report()
     res = summary(args.scene)
     print(json.dumps({k: v for k, v in res.items() if k not in ("by_distance_m", "by_pixel_size")}, indent=1))
     return 0

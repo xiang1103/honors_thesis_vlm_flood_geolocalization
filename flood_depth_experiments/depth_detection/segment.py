@@ -36,6 +36,13 @@ QUERIES = {
 }
 SAM3_THRESHOLD = 0.40
 MAX_BOXES = 12          # per class
+#: Segmenter.zoom: crop = object box + ZOOM_PAD x its size on each side (context for
+#: SAM 3, e.g. the car around a wheel), at least ZOOM_MIN_PAD_PX; masks at ZOOM_PX.
+ZOOM_PAD = 1.0
+ZOOM_MIN_PAD_PX = 12
+ZOOM_PX = 1008
+ZOOM_MIN_IOU = 0.3
+ZOOM_MIN_SCORE = 0.5
 
 
 def segmenter_id() -> str:
@@ -79,6 +86,47 @@ class Segmenter:
                 for score, m in list(zip(r["scores"].tolist(), r["masks"]))[:MAX_BOXES]:
                     out_list.append((phrase, round(score, 3), m.cpu().numpy().astype(bool)))
         return out_list
+
+    def zoom(self, image, mask: np.ndarray, phrase: str):
+        """Re-segment one instance on a crop around it. SAM 3 resizes any image to
+        1008 x 1008 and predicts masks on a 288 x 288 grid, so on a whole 320-px
+        frame one grid cell is ~2 px wide; on a crop the grid is spent on the object.
+        The mask comes back at the crop's 1008-px scale (sub-pixel edges in the
+        original frame). Prompt = the same phrase + the instance's box (text alone
+        scores ~0.1-0.4 on a crop: too little context; with the box ~0.9, tested
+        2026-11-18); of the candidates scoring >= ZOOM_MIN_SCORE, the one overlapping
+        the original mask most is kept. Returns (mask_hi, scale, (x0, y0), iou) -- original px =
+        x0 + hi_px / scale -- or None when no candidate overlaps >= ZOOM_MIN_IOU.
+        Zooming adds no image detail: a blurry edge stays blurry."""
+        ys, xs = np.nonzero(mask)
+        x0, x1, y0, y1 = int(xs.min()), int(xs.max()) + 1, int(ys.min()), int(ys.max()) + 1
+        box = (x0, y0, x1, y1)
+        pad = max(int(ZOOM_PAD * max(x1 - x0, y1 - y0)), ZOOM_MIN_PAD_PX)
+        x0, y0 = max(x0 - pad, 0), max(y0 - pad, 0)
+        x1, y1 = min(x1 + pad, image.width), min(y1 + pad, image.height)
+        crop = image.crop((x0, y0, x1, y1))
+        scale = ZOOM_PX / max(x1 - x0, y1 - y0)
+        hi = (round((y1 - y0) * scale), round((x1 - x0) * scale))
+        inp = self.sam_proc(images=crop, text=phrase, return_tensors="pt",
+                            input_boxes=[[[box[0] - x0, box[1] - y0, box[2] - x0, box[3] - y0]]],
+                            input_boxes_labels=[[1]]).to(self.device)
+        with self.torch.inference_mode():
+            out = self.sam(**inp)
+        r = self.sam_proc.post_process_instance_segmentation(
+            out, threshold=ZOOM_MIN_SCORE, mask_threshold=0.5, target_sizes=[hi])[0]
+        ref = mask[y0:y1, x0:x1]
+        ri = np.clip((np.arange(hi[0]) / scale).astype(int), 0, ref.shape[0] - 1)
+        ci = np.clip((np.arange(hi[1]) / scale).astype(int), 0, ref.shape[1] - 1)
+        ref_hi = ref[ri][:, ci]
+        best, best_iou = None, 0.0
+        for m in r["masks"]:
+            m = m.cpu().numpy().astype(bool)
+            iou = (m & ref_hi).sum() / max((m | ref_hi).sum(), 1)
+            if iou > best_iou:
+                best, best_iou = m, float(iou)
+        if best is None or best_iou < ZOOM_MIN_IOU:
+            return None
+        return best, scale, (int(x0), int(y0)), round(best_iou, 3)
 
     def _class(self, image, query: str) -> list[tuple[str, float, np.ndarray]]:
         return self.instances(image, [p.strip() for p in query.split(".") if p.strip()])
