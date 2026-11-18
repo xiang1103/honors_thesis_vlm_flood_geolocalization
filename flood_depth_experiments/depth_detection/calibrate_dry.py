@@ -70,6 +70,11 @@ from scene_filter import read_scenes, SKIP as SCENE_SKIP  # noqa: E402
 
 CAL_DIR = GEO_DIR / "calibration"
 OUT_DIR = CAL_DIR                     # per depth model: moge2 here (the first run), others in <name>/
+#: --native: a few of the same dry frames re-grabbed at the video's own resolution
+#: (video downloaded to a temp dir, deleted after), measured by every model in native/<model>/
+NATIVE_DIR = CAL_DIR / "native"
+NATIVE_FRAMES = NATIVE_DIR / "frames"
+NATIVE = False
 KEY_FRAME = 1
 
 #: Metric 3D models compared on the same frames and the same SAM 3 masks (2026-11-14).
@@ -297,6 +302,73 @@ def choose_frames(n: int, seed: int) -> list[dict]:
     return pool[:n] if n else pool
 
 
+def model_dir(model: str, native: bool = False) -> Path:
+    if native:
+        return NATIVE_DIR / model
+    return CAL_DIR if model == "moge2" else CAL_DIR / model
+
+
+def grab_native(n: int, seed: int) -> int:
+    """Re-grab n of the moge2 run's frames (scene filter passed, a reference
+    found) at native resolution, the scan's own timestamp. Resumes; exit 3 on a
+    YouTube block, as native_frames.py."""
+    import cv2
+    from youtube_download import DownloadError, NeedsCookies, downloaded
+    log = NATIVE_FRAMES / "frames.jsonl"
+    NATIVE_FRAMES.mkdir(parents=True, exist_ok=True)
+    have = [json.loads(l) for l in log.read_text().splitlines() if l.strip()] if log.exists() else []
+    tried = {r["id"] for r in have}
+    ok = sum(1 for r in have if r.get("path"))
+    scenes = read_scenes()
+    pool = sorted(i for i, r in read_done(CAL_DIR).items()
+                  if any(not x["reject"] for x in r.get("instances", [])) and scenes.get(i) not in SCENE_SKIP)
+    random.Random(seed).shuffle(pool)
+    ledger = read_ledger(LEDGER_DIR)
+    last = 0.0
+    with log.open("a", encoding="utf-8") as fh:
+        for fid in pool:
+            if ok >= n:
+                break
+            if fid in tried:
+                continue
+            vid, shot = fid.split(":shot")
+            k = int(shot) - 1
+            wait = 10.0 * random.uniform(0.5, 1.5) - (time.monotonic() - last)
+            if wait > 0:
+                time.sleep(wait)
+            last = time.monotonic()
+            row = {"id": fid}
+            try:
+                with downloaded(vid) as video:
+                    t = ledger[vid]["shots"][k]["frames"][KEY_FRAME]["t"]
+                    cap = cv2.VideoCapture(str(video.path))
+                    cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
+                    good, bgr = cap.read()
+                    cap.release()
+                    row.update(t=t, width=video.width, height=video.height)
+                    if good:
+                        dest = NATIVE_FRAMES / vid / f"shot{k + 1:03d}_{KEY_FRAME}.jpg"
+                        dest.parent.mkdir(exist_ok=True)
+                        tmp = dest.with_suffix(".tmp.jpg")
+                        cv2.imwrite(str(tmp), bgr, [cv2.IMWRITE_JPEG_QUALITY, 92])
+                        tmp.replace(dest)
+                        row["path"] = str(dest.relative_to(PROJECT))
+                        ok += 1
+            except NeedsCookies as exc:
+                print(f"  {vid}: blocked ({exc}); stopping, re-run later", flush=True)
+                return 3
+            except DownloadError as exc:
+                if "HTTP Error 403" in str(exc):
+                    print(f"  {vid}: 403; stopping, re-run later", flush=True)
+                    return 3
+                row["error"] = f"{type(exc).__name__}: {exc}"
+            row["at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            fh.write(json.dumps(row) + "\n")
+            fh.flush()
+            print(f"[{ok}/{n}] {fid}: {row.get('width')}x{row.get('height')} {row.get('error', '')}", flush=True)
+    return 0
+
+
 def read_done(folder: Path | None = None) -> dict[str, dict]:
     path = (folder or OUT_DIR) / "frames.jsonl"
     out = {}
@@ -333,7 +405,11 @@ def run(args) -> None:
     from PIL import Image
     from segment import Segmenter
 
-    if args.depth_model == "moge2":
+    if NATIVE:
+        log = NATIVE_FRAMES / "frames.jsonl"
+        rows = [json.loads(l) for l in log.read_text().splitlines() if l.strip()] if log.exists() else []
+        frames = list({r["id"]: {"id": r["id"], "path": r["path"]} for r in rows if r.get("path")}.values())
+    elif args.depth_model == "moge2":
         frames = choose_frames(args.n, args.seed)
     else:
         # exactly the moge2 run's frames (re-drawing would pick other shots: the ledger has grown),
@@ -506,13 +582,21 @@ def make_sheets(sheet: dict[str, list[tuple[float, str]]], per_sheet: int = 80) 
 MODEL = "moge2"
 
 
-def compare() -> int:
-    """Measured / nominal per model, on the frames every model has measured."""
-    runs = {m: read_done(CAL_DIR if m == "moge2" else CAL_DIR / m) for m in DEPTH_MODELS}
+def compare(native: bool = False) -> int:
+    """Measured / nominal per model, on the frames every model has measured.
+    native: the native-resolution runs, next to the 320-px runs on the same frames."""
+    runs = {m: read_done(model_dir(m, native)) for m in DEPTH_MODELS}
     runs = {m: r for m, r in runs.items() if r}
     scenes = read_scenes()
     common = set.intersection(*[{i for i, row in r.items() if row.get("instances")} for r in runs.values()])
     common = {i for i in common if scenes.get(i) not in SCENE_SKIP}
+    if native:
+        scan = {f"{m} 320px": read_done(model_dir(m)) for m in runs}
+        common &= set.intersection(*[set(r) for r in scan.values()])
+        runs = {**{f"{m} native": r for m, r in runs.items()}, **scan}
+        for r in scan.values():               # 320-px rows of these frames without a reference: none
+            for i in common:
+                r[i].setdefault("instances", [])
     print(f"{len(common)} frames measured by all of {', '.join(runs)} (scene filter applied)\n")
     keys = ["wheel:diameter_2d", "wheel:diameter_ellipse", "wheel:hub_height", "license plate:width_2d",
             "license plate:height_2d", "stop sign:width_2d", "fire hydrant:height_2d", "curb:height_2d"]
@@ -530,12 +614,13 @@ def compare() -> int:
             cells.append(f"{st.get('median_ratio', '-')!s:>8} iqr {st.get('iqr_ratio', '-')!s:>5} "
                          f"w20 {st.get('within_20pct', '-')!s:>5} n{st['n']:<4}")
         print(f"{key:26s}" + "".join(f"{c:>28s}" for c in cells))
-    tmp = CAL_DIR / "compare.json.tmp"
+    dest = (NATIVE_DIR if native else CAL_DIR) / "compare.json"
+    tmp = dest.with_suffix(".json.tmp")
     with tmp.open("w", encoding="utf-8") as fh:
         json.dump(out, fh, indent=1)
         fh.flush()
         os.fsync(fh.fileno())
-    os.replace(tmp, CAL_DIR / "compare.json")
+    os.replace(tmp, dest)
     return 0
 
 
@@ -549,14 +634,22 @@ def main() -> int:
     ap.add_argument("--depth-model", default="moge2", choices=list(DEPTH_MODELS),
                     help="3D model; moge2 writes calibration/, the others calibration/<name>/")
     ap.add_argument("--compare", action="store_true", help="table of every model's summary, no GPU")
+    ap.add_argument("--native", type=int, default=None, metavar="N",
+                    help="native resolution: grab N of the moge2 run's frames (downloads, ~20 s each), "
+                         "then run / --summary / --compare on them, outputs in calibration/native/")
     ap.add_argument("--scene", default="real", choices=["real", "all"],
                     help="real = score without frames the scene filter flags (default); all = every frame")
     args = ap.parse_args()
-    global OUT_DIR, MODEL
+    global OUT_DIR, MODEL, NATIVE
     MODEL = args.depth_model
-    OUT_DIR = CAL_DIR if MODEL == "moge2" else CAL_DIR / MODEL
+    NATIVE = args.native is not None
+    OUT_DIR = model_dir(MODEL, NATIVE)
     if args.compare:
-        return compare()
+        return compare(NATIVE)
+    if NATIVE and not args.summary:          # grab first, one process at a time (shared log)
+        code = grab_native(args.native, args.seed)
+        if code:
+            return code
     if not args.summary:
         run(args)
     res = summary(args.scene)

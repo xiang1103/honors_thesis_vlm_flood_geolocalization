@@ -819,8 +819,30 @@ frames. Measured / nominal, median (IQR), share within 20 %:
   wheels, further on plates -- with a wider spread (IQR up to 1.0).
 - **MoGe-2 has the tightest spread and the most readings within 20 %** on
   every class with n > 30, so it stays the pipeline's depth model.
-- Not yet done: the same comparison on native-resolution frames (needs the
-  dry frames' videos re-downloaded, transiently).
+- Native-resolution check below.
+
+**Native resolution, small set (2026-11-18).** `calibrate_dry.py --native 40`
+re-grabbed 40 of these frames at the video's own resolution (random, scene
+filter passed, a reference found; videos in a temp dir, deleted): 22 are
+1280 x 720 or 960 x 720, 18 are 360 x 640 or smaller (barely more pixels than
+the scan). All three models ran on them (`calibration/native/<model>/`);
+`--native 0 --compare` puts them next to the 320-px runs on the same 36
+frames (scene filter). Native SAM 3 finds more objects (wheels 122 vs 89,
+plates 50 vs 22), so the instance sets differ. Median (IQR) within-20 %:
+
+| measure | MoGe-2 native | MoGe-2 320 | Depth Pro native | Depth Pro 320 | UniDepth native | UniDepth 320 |
+|---|---|---|---|---|---|---|
+| wheel diameter, ellipse | 0.76 (0.36) 44 % | 0.78 (0.33) 46 % | 0.47 (0.45) 9 % | 0.45 (0.38) 7 % | 0.77 (0.42) 42 % | 0.90 (0.72) 29 % |
+| licence plate width, 2d | 0.92 (0.36) 54 % | 0.94 (0.50) 46 % | 0.63 (0.48) 20 % | 0.50 (0.46) 9 % | 0.91 (0.41) 48 % | 1.05 (0.60) 36 % |
+| licence plate height, 2d | 1.13 (0.46) 46 % | 1.22 (0.40) 41 % | 0.67 (0.50) 20 % | 0.64 (0.45) 23 % | 1.01 (0.44) 48 % | 1.21 (0.54) 36 % |
+
+- **Depth Pro's half size is not the small frames**: it stays at 0.4-0.7 on
+  720p. The cause is untested (its training data, or street scenes at this
+  range); it is not a candidate for routes B/V as is.
+- **UniDepth v2 gains most from resolution**: on native frames it lands on
+  MoGe-2 (wheels 0.77 vs 0.76, plates 0.91 vs 0.92) with a similar spread.
+- **MoGe-2 barely moves**; plates within 20 % rise 46 -> 54 %.
+- 40 frames: wheels and plates only; stop signs / hydrants n <= 1.
 
 Setup notes: UniDepth is installed `--no-deps` (`unidepth-0.1`, plus timm,
 h5py, tables, tabulate, termcolor, trimesh); it imports `wandb` for training
