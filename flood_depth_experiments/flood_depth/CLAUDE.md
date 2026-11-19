@@ -13,6 +13,8 @@ at most 5 cm wide, or X -- under five input conditions:
 | C3 | key frame + uploader title / tags / description |
 | C4 | key frame + a table of typical object heights (`levels.REFERENCE_HEIGHTS`) |
 | C5 | C4 + detected reference objects drawn as numbered boxes (`detect_refs.py`, Grounding DINO) |
+| C6 | the whole shot as VIDEO (native resolution, 2 fps, <= 64 frames, long side 640) -- `run_video.py`, 46-shot geometry pilot only |
+| C2n | C2's 3 frame times grabbed from the native video (isolates resolution from "more of the shot") -- `run_video.py` |
 
 | file | what |
 |---|---|
@@ -24,6 +26,7 @@ at most 5 cm wide, or X -- under five input conditions:
 | `run_all.py` | full runner over every eligible shot, one compact line per shot |
 | `run_all.sh` | detached launcher, one shard per GPU given |
 | `run_new.sh` | weekly cron step 4: only shots not yet answered, GPUs picked at run time, foreground |
+| `run_video.py` | C6 + C2n on the geometry pilot's 46 shots: temp download per video, frames in memory only; `--compare` puts them next to C1-C5 and routes B/V (`video_c6/compare.json`) |
 | `make_video_labels.py` | per-video labels for the site (`video_labels.json`) |
 | `evaluate.py` | label-free scoring (+ labels if a `labels.jsonl` ever exists); `--scene real` skips scene-filtered shots |
 | `depth_review.py` | data behind the site's depth answers |
@@ -35,6 +38,21 @@ Outputs, `scrape_data/experiments/flood_depth/`:
   `data_view_server.py` /videos.html and the deployed site).
 - `full/` -- the earlier L0-L5 run, kept. `items.jsonl`, `predictions.jsonl`,
   `results.json` -- the 300-item pilot.
+
+## C6, whole shot as video (2026-11-19, 46 pilot shots, `video_c6/`)
+
+`LocalVLM.generate_parts` takes a video part `{"video": (T,H,W,3) uint8, "fps"}`;
+the model sees the frames with timestamps (~220 tokens per 2 frames at 640 x 360).
+Median 16 frames per shot. Results (midpoints, cm):
+
+- C6 answers every shot (0 X); C1 2 X, C4 9 X, C5 21 X.
+- Resolution alone changes little: C2n within 5 cm of C2 on 39 of 45 shots (abs diff median 0).
+- C6 vs C2n: abs diff median 5, within 5 cm on 57%; > 10 cm apart on 15 shots
+  (C6 higher on 10, often jumping to 100-105 or 150-155). C2 vs C1 is about the same
+  (56% within 5 cm), so seeing the whole shot moves the answer about as much as
+  going from one frame to three -- it does not make answers converge.
+- C6 still clusters on a few values: 10-15 (13 shots), 25-30 (11), 100-105 (7).
+- vs geometry: C6 - B median -8 (abs 33, n 25), C6 - V -16 (abs 21, n 31).
 
 ## Gotchas
 

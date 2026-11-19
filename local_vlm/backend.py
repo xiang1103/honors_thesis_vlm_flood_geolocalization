@@ -188,8 +188,20 @@ class LocalVLM:
     def generate_parts(self, parts: list) -> str:
         """One user turn of several images and texts, in order: each item is
         a PIL image or a str. Used where one question needs several pictures
-        (a shot's frames together, reference examples before them)."""
+        (a shot's frames together, reference examples before them).
+
+        A part may also be a video: {"video": uint8 array (T, H, W, 3), "fps": the
+        rate the T frames were sampled at}. The frames are passed as they are
+        (no resampling); fps only sets the timestamps the model is shown."""
         import torch
+
+        if any(isinstance(p, dict) for p in parts):
+            inputs = self._video_inputs(parts)
+            with self._gpu_lock, torch.inference_mode():
+                generated = self._model.generate(**inputs.to(self._model.device),
+                                                 max_new_tokens=self.max_new_tokens, do_sample=False)
+            trimmed = generated[0][inputs["input_ids"].shape[1]:]
+            return self._processor.decode(trimmed, skip_special_tokens=True).strip()
 
         content = [{"type": "text", "text": p} if isinstance(p, str) else {"type": "image", "image": p}
                    for p in parts]
@@ -214,6 +226,31 @@ class LocalVLM:
             return self._processor.decode(
                 trimmed, skip_special_tokens=True
             ).strip()
+
+    def _video_inputs(self, parts: list):
+        """Processor inputs for parts holding videos (see generate_parts)."""
+        from transformers.video_utils import VideoMetadata
+
+        content, images, videos, metas = [], [], [], []
+        for p in parts:
+            if isinstance(p, str):
+                content.append({"type": "text", "text": p})
+            elif isinstance(p, dict):
+                content.append({"type": "video"})
+                frames = p["video"]
+                videos.append(frames)
+                metas.append(VideoMetadata(total_num_frames=len(frames), fps=p["fps"],
+                                           width=frames.shape[2], height=frames.shape[1],
+                                           duration=len(frames) / p["fps"],
+                                           frames_indices=list(range(len(frames)))))
+            else:
+                content.append({"type": "image"})
+                images.append(p)
+        text = self._processor.apply_chat_template(
+            [{"role": "user", "content": content}], add_generation_prompt=True, tokenize=False,
+            enable_thinking=self.enable_thinking)
+        return self._processor(text=[text], images=images or None, videos=videos,
+                               video_metadata=metas, do_sample_frames=False, return_tensors="pt")
 
     def generate_text(self, prompt: str, max_new_tokens: int | None = None) -> str:
         """Text-only completion from the same loaded weights.
