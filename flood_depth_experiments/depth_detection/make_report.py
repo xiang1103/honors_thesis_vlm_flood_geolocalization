@@ -236,19 +236,9 @@ def main() -> int:
            f"<h2>Summary</h2><p class='muted'>{fmt(summ.get('shots'))} shots scored, "
            f"{fmt(summ.get('shots_skipped_by_scene'))} left out by the scene filter.</p>"
            "<table><tr><th></th>" + "".join(f"<th class='num'>route {r}</th>" for r, _ in ROUTES) + "</tr>"]
-    for key, label in [("frames_answered", "frames answered"), ("shots_with_answer", "shots with an answer"),
-                       ("shots_all_3_answered", "shots, all 3 frames answered")]:
-        out.append(f"<tr><td>{label}</td>"
-                   + "".join(f"<td class='num'>{fmt(sr.get(r, {}).get(key))}</td>" for r, _ in ROUTES) + "</tr>")
-    out.append("<tr><td>within-shot spread, median cm"
-               + (" (VLM C1 on the same shots)" if SHOW_VLM_DEPTH else "") + "</td>" + "".join(
-        f"<td class='num'>{fmt(sr.get(r, {}).get('within_shot_spread_cm', {}).get('geometry_median'))}"
-        + (f" ({fmt(sr.get(r, {}).get('within_shot_spread_cm', {}).get('vlm_C1_same_shots_median'))})"
-           if SHOW_VLM_DEPTH else "") + "</td>"
-        for r, _ in ROUTES) + "</tr>")
-    out.append("<tr><td>abstain reasons (frames)</td>" + "".join(
-        "<td>" + "<br>".join(f"{html.escape(k)}: {v}" for k, v in sr.get(r, {}).get("abstain_reasons", {}).items())
-        + "</td>" for r, _ in ROUTES) + "</tr></table>")
+    out.append("<tr><td>shots with an answer</td>"
+               + "".join(f"<td class='num'>{fmt(sr.get(r, {}).get('shots_with_answer'))}</td>" for r, _ in ROUTES)
+               + "</tr></table>")
     diffs = summ.get("route_differences_cm", {})
     if diffs:
         out.append("<p class='muted'>Same frame answered by two routes: " + "; ".join(
