@@ -33,7 +33,21 @@ ROUTES = [("A", "water level − dry-ground plane"),
           ("VU", "route V, UniDepth v2 distances")]
 #: full_5cm's shot-level conditions (C1 is per frame, shown in the frame columns)
 VLM_SHOT_CONDITIONS = [("C2", "3 frames together"), ("C3", "+ uploader text"),
-                       ("C4", "+ typical object heights"), ("C5", "+ detector boxes")]
+                       ("C4", "+ typical object heights"), ("C5", "+ detector boxes"),
+                       ("C2n", "3 frames, native resolution"), ("C6", "the whole shot as video")]
+#: C6 / C2n (flood_depth/run_video.py): answers per shot + the comparison
+VIDEO_DIR = OUT_DIR.parent / "video_c6"
+
+
+def read_video_c6() -> tuple[dict, dict]:
+    p, c = VIDEO_DIR / "answers.jsonl", VIDEO_DIR / "compare.json"
+    rows = {}
+    if p.exists():
+        for line in p.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                r = json.loads(line)
+                rows[r["id"]] = r
+    return rows, (json.loads(c.read_text(encoding="utf-8")) if c.exists() else {})
 
 CSS = """
 :root { --bg:#fff; --fg:#1a1a1a; --muted:#666; --line:#ddd; --card:#f6f6f4; --ok:#1d7a3a; --skip:#a33; }
@@ -183,6 +197,9 @@ def main() -> int:
     shots = choose_shots(0, 0)
     scenes = read_scenes()
     vlm = read_vlm()
+    c6_rows, c6_cmp = read_video_c6()
+    for sid, r in c6_rows.items():
+        vlm.setdefault(sid, {}).update({k: r.get(k) for k in ("C6", "C2n")}, c6_frames=r.get("n_frames"))
     frames = read_frames(config_id())
     p = OUT_DIR / out_name("summary", "json")
     summ = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
@@ -261,6 +278,26 @@ def main() -> int:
                    f"<td class='muted'>{html.escape(e['source'])}</td></tr>")
     out.append("</table></details>")
 
+    if c6_cmp:
+        out.append("<h2>Whole shot as video (C6)</h2><p class='muted'>The VLM is given the whole shot as a "
+                   "video: native resolution, 2 frames per second (at most 64), with timestamps -- median "
+                   f"{fmt(c6_cmp.get('frames_per_shot_median'))} frames per shot. C2n is C2 (the same 3 frames "
+                   "together) grabbed from the native video, so C2n − C2 is resolution only and C6 − C2n is "
+                   f"the rest of the shot. {c6_cmp.get('shots')} shots; midpoints of the intervals, cm.</p>")
+        out.append("<table><tr><th>condition</th><th class='num'>interval</th><th class='num'>X</th>"
+                   "<th class='num'>median cm</th></tr>")
+        for c, a in c6_cmp["answers"].items():
+            out.append(f"<tr><td>{c}</td><td class='num'>{a['interval']}</td><td class='num'>{a['X']}</td>"
+                       f"<td class='num'>{fmt(a['median_cm'])}</td></tr>")
+        out.append("</table><table><tr><th>pair (same shot)</th><th class='num'>n</th><th class='num'>median "
+                   "diff</th><th class='num'>median abs diff</th><th class='num'>within 5 cm</th></tr>")
+        for k, d in c6_cmp["differences_cm"].items():
+            if d.get("n"):
+                out.append(f"<tr><td>{html.escape(k.replace('geo_', 'route '))}</td><td class='num'>{d['n']}</td>"
+                           f"<td class='num'>{d['median']}</td><td class='num'>{d['abs_median']}</td>"
+                           f"<td class='num'>{round(100 * d['within_5cm'])}%</td></tr>")
+        out.append("</table>")
+
     out.append("<h2>Shots</h2><nav><label><input type='checkbox' value='A'> only shots route A answers</label>"
                "<label><input type='checkbox' value='B'> only shots route B answers</label>"
                "<label><input type='checkbox' value='V'> only shots route V answers</label>"
@@ -306,7 +343,8 @@ def main() -> int:
         out.append("<tr><td>VLM, whole shot</td><td colspan='3'>" + " &nbsp;·&nbsp; ".join(
             f"<span title='{html.escape(what)}'>{cond} <b>{fmt(v.get(cond))}</b></span>"
             for cond, what in VLM_SHOT_CONDITIONS) + " <span class='muted'>(C2 3 frames, C3 + text, "
-            "C4 + typical heights, C5 + boxes)</span></td></tr>")
+            "C4 + typical heights, C5 + boxes, C2n 3 native frames, C6 whole shot as video"
+            + (f", {v['c6_frames']} frames" if v.get("c6_frames") else "") + ")</span></td></tr>")
         out.append("</table>")
         out.append(objects_table(sid, frames))
         out.append("</div>")
