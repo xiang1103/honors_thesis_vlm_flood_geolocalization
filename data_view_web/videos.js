@@ -292,7 +292,7 @@ function playShot(index) {
 }
 
 function shotCard(item, shot, index) {
-  const card = node("article", `shot-card ${shot.flood ? "shot-flood" : "shot-dry"}`);
+  const card = node("article", `shot-card ${shot.flood ? "shot-flood" : "shot-dry"}${shot.social ? " shot-social" : ""}`);
   card.dataset.index = index;
   if (index === state.activeShot) card.classList.add("is-active");
 
@@ -381,6 +381,14 @@ function moveViewer(delta) {
 }
 
 // -- wiring -----------------------------------------------------------------
+
+/** "With social-view shots" also paints those shots in their own colour
+ *  (timelines and shot cards), via a class on <body>. */
+function syncSocialHighlight() {
+  document.body.classList.toggle("highlight-social", ui.socialFilter.value === "with");
+}
+ui.socialFilter.addEventListener("change", syncSocialHighlight);
+syncSocialHighlight();
 
 for (const control of [ui.location, ui.depthFilter, ui.socialFilter, ui.sortOrder]) {
   control.addEventListener("change", () => {

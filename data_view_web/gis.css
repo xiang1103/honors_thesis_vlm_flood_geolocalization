@@ -153,10 +153,15 @@ button.tl-shot:hover { filter: brightness(1.25); }
 .key-dry { background: #3c5568; color: var(--text); }
 .key-gap { background: #050c12; border: 1px solid var(--line); }
 /* social-media-view shots: a blue band along the top of the timeline block */
+:root { --social: #c48cff; }
 .tl-social { box-shadow: inset 0 4px 0 var(--blue); }
 .timeline-large .tl-social { box-shadow: inset 0 6px 0 var(--blue); }
 .key-social { background: var(--yes); color: #04130d; box-shadow: inset 0 3px 0 var(--blue); }
 .badge.social { border-color: var(--blue); color: var(--blue); background: rgba(112, 198, 241, 0.14); }
+/* filter "With social-view shots": those shots get their own colour */
+.highlight-social .tl-social, .highlight-social .key-social { background: var(--social); box-shadow: none; color: #1a0b2e; }
+.highlight-social .shot-card.shot-social { border-top-color: var(--social); background: rgba(196, 140, 255, 0.10); }
+.highlight-social .badge.social { border-color: var(--social); color: var(--social); background: rgba(196, 140, 255, 0.16); }
 
 .shot-viewer { width: min(1500px, calc(100vw - 32px)); height: calc(100vh - 32px); }
 .shot-viewer .viewer-layout { grid-template-columns: minmax(0, 2fr) minmax(300px, 0.7fr); }
