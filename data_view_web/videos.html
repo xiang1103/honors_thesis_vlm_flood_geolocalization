@@ -24,6 +24,10 @@
           <b>C3</b> the frame + the uploader's title, tags and description · <b>C4</b> the frame + a table
           of typical heights (curbs, car wheels, knees…) · <b>C5</b> C4 + detected objects boxed and listed.
           X = depth can't be judged.</p>
+        <p class="browser-note"><b>Social-media view</b> marks flood shots filmed the way people film for
+          social media: the camera is close to the scene and films it directly (a phone view is typical but
+          not required). The VLM judged each shot from its three frames; views through a window or windscreen,
+          studios and screens are left out.</p>
       </div>
     </header>
 
@@ -49,11 +53,20 @@
             </select>
           </label>
           <label>
+            <span>Social-media view</span>
+            <select id="socialFilter">
+              <option value="all">All videos</option>
+              <option value="with">With social-view shots</option>
+              <option value="without">Without</option>
+            </select>
+          </label>
+          <label>
             <span>Sort</span>
             <select id="sortOrder">
               <option value="newest">Newest upload</option>
               <option value="flood_s">Most flood footage</option>
               <option value="shots">Most flood shots</option>
+              <option value="social">Most social-view shots</option>
             </select>
           </label>
           <label>
@@ -67,7 +80,8 @@
         <div>
           <p id="resultCount">Loading videos…</p>
           <p class="browser-note">Timeline: <span class="key key-flood">flood shot</span>
-            <span class="key key-dry">not flood</span> <span class="key key-gap">no shot (transition)</span>.
+            <span class="key key-dry">not flood</span> <span class="key key-gap">no shot (transition)</span>
+            <span class="key key-social">social-media view</span>.
             Frames are the scan's own stills; the player loads from YouTube.</p>
         </div>
         <span id="pageStatus"></span>
@@ -102,6 +116,7 @@
               <span>Show</span>
               <select id="shotFilter">
                 <option value="flood">Flood shots</option>
+                <option value="social">Social-view shots</option>
                 <option value="all">All shots</option>
                 <option value="dry">Not-flood shots</option>
               </select>

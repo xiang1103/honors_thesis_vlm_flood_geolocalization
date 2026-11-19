@@ -45,6 +45,9 @@ DEFAULT_RESULTS = PROJECT_DIR / "data" / "gis_data" / "gis_flood_images.json"
 DEFAULT_VIDEOS = PROJECT_DIR / "data" / "youtube_videos.json"
 DEFAULT_SHOTS = PROJECT_DIR / "scrape_data" / "youtube_shot_scan"
 DEFAULT_DEPTH = PROJECT_DIR / "scrape_data" / "experiments" / "flood_depth" / "full_5cm"
+#: The social-media-view dataset (export_social_shots.py): which flood shots
+#: look like social-media footage. Optional; missing = no shot is marked.
+DEFAULT_SOCIAL = PROJECT_DIR / "data" / "youtube_social_shots.json"
 DEPTH_CODE = PROJECT_DIR / "flood_depth_experiments" / "flood_depth"
 DEPTH_CONDS = ["C1", "C2", "C3", "C4", "C5"]
 DEPTH_KEY_FRAME = 1     # depth_review.KEY: the frame C1, C3, C4 and C5 were shown
@@ -420,10 +423,20 @@ def depth_by_shot(depth_catalog: dict) -> dict:
     return shots
 
 
-def load_flood_video_catalog(shot_catalog: dict, depth_catalog: dict, videos_by_id: dict) -> dict:
+def read_social_shots(path: Path) -> set[str]:
+    """Shot ids (`<video>:shot<NNN>`) in the social-media-view dataset."""
+    if not path.is_file():
+        return set()
+    return {row["shot_id"] for row in json.loads(path.read_text(encoding="utf-8"))}
+
+
+def load_flood_video_catalog(shot_catalog: dict, depth_catalog: dict, videos_by_id: dict,
+                             social: set[str] | None = None) -> dict:
     """The Videos tab: one item per valid flood video (is_valid_flood), its
     shots from the scan and, where the depth run covered a shot, that shot's
-    answer under each condition."""
+    answer under each condition. `social`: shot ids in the social-media-view
+    dataset; such shots carry `social: true`."""
+    social = social or set()
     depth_shots = depth_by_shot(depth_catalog)
     items = []
     for item in shot_catalog["items"]:
@@ -431,10 +444,12 @@ def load_flood_video_catalog(shot_catalog: dict, depth_catalog: dict, videos_by_
             continue
         vid = item["video_id"]
         per = depth_shots.get(vid, {})
-        shots = [{**shot, "depth": per.get(k + 1)} for k, shot in enumerate(item["shots"])]
+        shots = [{**shot, "depth": per.get(k + 1), "social": f"{vid}:shot{k + 1:03d}" in social}
+                 for k, shot in enumerate(item["shots"])]
         items.append({**item, "shots": shots,
                       "description": videos_by_id.get(vid, {}).get("description", ""),
-                      "n_depth": sum(1 for s in shots if s["depth"])})
+                      "n_depth": sum(1 for s in shots if s["depth"]),
+                      "n_social": sum(1 for s in shots if s["social"])})
     items.sort(key=lambda i: i["published"] or "", reverse=True)
     locations = Counter(i["location"] for i in items)
     return {
@@ -448,6 +463,8 @@ def load_flood_video_catalog(shot_catalog: dict, depth_catalog: dict, videos_by_
             "flood_shots": sum(i["n_flood"] for i in items),
             "flood_hours": round(sum(i["flood_s"] for i in items) / 3600, 2),
             "with_depth": sum(1 for i in items if i["n_depth"]),
+            "social_shots": sum(i["n_social"] for i in items),
+            "social_videos": sum(1 for i in items if i["n_social"]),
             "nyc": locations["nyc"],
             "ny_not_nyc": locations["ny"],
             "outside_ny": locations["outside"],
@@ -462,12 +479,14 @@ class FloodVideoCatalog:
     depth run changes, so a reload during a running scan shows new videos
     without re-reading on every request."""
 
-    def __init__(self, shots_dir: Path, depth_dir: Path, video_catalog: dict):
+    def __init__(self, shots_dir: Path, depth_dir: Path, video_catalog: dict,
+                 social_file: Path = DEFAULT_SOCIAL):
         import sys
         sys.path.insert(0, str(DEPTH_CODE))
         import depth_review
         self.shots_dir = shots_dir
         self.depth_dir = depth_dir
+        self.social_file = social_file
         self._depth = depth_review
         self.videos_by_id = {i["video_id"]: i for i in video_catalog["items"]}
         self._key = None
@@ -475,13 +494,15 @@ class FloodVideoCatalog:
         self._lock = threading.Lock()
 
     def payload(self) -> bytes:
-        watched = [*sorted(self.shots_dir.glob("*.jsonl")), *self._depth.watched_files(self.depth_dir)]
+        watched = [*sorted(self.shots_dir.glob("*.jsonl")), *self._depth.watched_files(self.depth_dir),
+                   self.social_file]
         key = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in watched if p.exists())
         with self._lock:
             if key != self._key:
                 shots = load_shot_catalog(self.shots_dir, self.videos_by_id)
                 depth = self._depth.load_depth_catalog(self.depth_dir)
-                catalog = load_flood_video_catalog(shots, depth, self.videos_by_id)
+                catalog = load_flood_video_catalog(shots, depth, self.videos_by_id,
+                                                   read_social_shots(self.social_file))
                 self._payload = json.dumps(catalog, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
                 self._key = key
             return self._payload

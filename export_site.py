@@ -55,8 +55,8 @@ PAGES = ["index.html", "videos.html", "app.js", "videos.js", "gis.css"]
 #: What videos.js reads; everything else in the server's payload is dropped.
 VIDEO_KEYS = ["video_id", "title", "published", "duration_s", "location", "description",
               "source_url", "embed_url", "cover_url", "has_frames",
-              "n_shots", "n_flood", "flood_s", "flood_share", "n_depth", "shots"]
-SHOT_KEYS = ["start", "end", "flood", "answers", "times", "depth"]
+              "n_shots", "n_flood", "flood_s", "flood_share", "n_depth", "n_social", "shots"]
+SHOT_KEYS = ["start", "end", "flood", "answers", "times", "depth", "social"]
 
 #: Vercel's documented CLI deployment limits (docs/limits, checked
 #: 2026-10-24; a changelog says CLI limits were lifted, so re-check).

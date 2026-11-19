@@ -31,6 +31,7 @@ const ui = {
   summary: $("#summary"),
   location: $("#location"),
   depthFilter: $("#depthFilter"),
+  socialFilter: $("#socialFilter"),
   sortOrder: $("#sortOrder"),
   search: $("#search"),
   resultCount: $("#resultCount"),
@@ -120,10 +121,11 @@ function timeline(item, large = false, onPick = null) {
   const bar = node("div", large ? "timeline timeline-large" : "timeline");
   const duration = item.duration_s || Math.max(1, ...item.shots.map((s) => s.end));
   item.shots.forEach((shot, index) => {
-    const block = node(onPick ? "button" : "span", `tl-shot ${shot.flood ? "tl-flood" : "tl-dry"}`);
+    const block = node(onPick ? "button" : "span",
+      `tl-shot ${shot.flood ? "tl-flood" : "tl-dry"}${shot.social ? " tl-social" : ""}`);
     block.style.left = `${(100 * shot.start) / duration}%`;
     block.style.width = `${Math.max(0.3, (100 * (shot.end - shot.start)) / duration)}%`;
-    block.title = `#${index + 1} ${clock(shot.start)}–${clock(shot.end)} ${shot.flood ? "flood" : "not flood"}`;
+    block.title = `#${index + 1} ${clock(shot.start)}–${clock(shot.end)} ${shot.flood ? "flood" : "not flood"}${shot.social ? ", social-media view" : ""}`;
     if (onPick) {
       block.type = "button";
       block.dataset.index = index;
@@ -196,7 +198,8 @@ function renderCard(item, index) {
   body.append(heading);
   body.append(node("p", "card-meta",
     [item.published ? `uploaded ${item.published.slice(0, 10)}` : "", clock(item.duration_s),
-      `${item.n_flood} flood shot${item.n_flood === 1 ? "" : "s"}`].filter(Boolean).join(" · ")));
+      `${item.n_flood} flood shot${item.n_flood === 1 ? "" : "s"}`,
+      item.n_social ? `${item.n_social} social view` : ""].filter(Boolean).join(" · ")));
   card.append(body);
   return card;
 }
@@ -208,6 +211,9 @@ function matches(item, words) {
   const depth = ui.depthFilter.value;
   if (depth === "with" && !item.n_depth) return false;
   if (depth === "without" && item.n_depth) return false;
+  const social = ui.socialFilter.value;
+  if (social === "with" && !item.n_social) return false;
+  if (social === "without" && item.n_social) return false;
   if (words.length) {
     const haystack = item._search || (item._search = `${item.title}\n${item.video_id}`.toLowerCase());
     if (!words.every((word) => haystack.includes(word))) return false;
@@ -221,6 +227,7 @@ function filteredItems() {
   return state.items.filter((item) => matches(item, words)).sort((a, b) => {
     if (order === "flood_s") return b.flood_s - a.flood_s;
     if (order === "shots") return b.n_flood - a.n_flood;
+    if (order === "social") return (b.n_social || 0) - (a.n_social || 0);
     return (b.published || "").localeCompare(a.published || "");
   });
 }
@@ -234,6 +241,8 @@ function renderSummary() {
     `${s.videos.toLocaleString()} flood videos (of ${s.scanned.toLocaleString()} scanned): `
     + `${s.flood_shots.toLocaleString()} flood shots, ${s.flood_hours} hours of flood footage. `
     + `${s.with_depth.toLocaleString()} have water-depth estimates. `
+    + (s.social_shots ? `${s.social_shots.toLocaleString()} flood shots in ${s.social_videos.toLocaleString()} videos `
+      + "have a social-media view. " : "")
     + `${s.nyc.toLocaleString()} in NYC, ${s.ny_not_nyc.toLocaleString()} elsewhere in New York State, `
     + `${s.outside_ny.toLocaleString()} outside New York, ${s.location_unknown.toLocaleString()} unknown.`;
 }
@@ -313,6 +322,7 @@ function shotCard(item, shot, index) {
   head.append(node("b", "", `#${index + 1}`),
     node("span", "", `${clock(shot.start)}–${clock(shot.end)} (${(shot.end - shot.start).toFixed(1)} s)`),
     node("span", `badge ${shot.flood ? "yes" : "no"}`, `${shot.flood ? "FLOOD" : "NOT FLOOD"} ${yes}/${shot.answers.length}`));
+  if (shot.social) head.append(node("span", "badge social", "SOCIAL VIEW"));
   card.append(head);
   if (shot.depth) card.append(depthChips(shot.depth));
   return card;
@@ -324,7 +334,7 @@ function renderShots() {
   const mode = ui.shotFilter.value;
   const cards = item.shots
     .map((shot, index) => [shot, index])
-    .filter(([shot]) => mode === "all" || (mode === "flood") === shot.flood)
+    .filter(([shot]) => mode === "all" || (mode === "social" ? shot.social : (mode === "flood") === shot.flood))
     .map(([shot, index]) => shotCard(item, shot, index));
   ui.shotList.replaceChildren(...cards);
   ui.shotCount.textContent = `${cards.length} of ${item.n_shots} shots`;
@@ -350,6 +360,8 @@ function renderViewer() {
   rows.push(metadataRow("Water depth", item.n_depth
     ? `estimated for ${item.n_depth} of ${item.n_flood} flood shots (C1-C5 on each shot)`
     : "not estimated yet"));
+  rows.push(metadataRow("Social-media view", item.n_social
+    ? `${item.n_social} of ${item.n_flood} flood shots` : "none of its flood shots"));
   rows.push(metadataRow("Video id", item.video_id));
   ui.viewerMetadata.replaceChildren(...rows);
   ui.viewerDescription.textContent = item.description || "";
@@ -370,7 +382,7 @@ function moveViewer(delta) {
 
 // -- wiring -----------------------------------------------------------------
 
-for (const control of [ui.location, ui.depthFilter, ui.sortOrder]) {
+for (const control of [ui.location, ui.depthFilter, ui.socialFilter, ui.sortOrder]) {
   control.addEventListener("change", () => {
     state.page = 1;
     renderGrid();
