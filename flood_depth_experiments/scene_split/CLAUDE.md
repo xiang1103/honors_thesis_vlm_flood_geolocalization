@@ -14,6 +14,7 @@ check, speed, YouTube blocks, proxy) are recorded in
 | `compare_shot_detectors.py` | one-video side-by-side of detectors (the 2026-10-14 experiment) |
 | `scene_filter.py` | VLM label per shot: A direct view, B studio, C multi-picture, D filmed screen, E through glass, F graphic |
 | `viewpoint_filter.py` | VLM yes/no per flood shot, all 3 frames at once: does the view look like social-media footage (close, direct)? |
+| `run_social.sh` | WEEKLY cron step 4: scene filter + `viewpoint_filter.py` for new flood shots, then the export. Own lock; log `scrape_data/logs/social-view-weekly.log` |
 | `export_social_shots.py` | the social-view dataset: flood + not AI + scene direct + social yes -> `data/youtube_social_shots.json` + metadata; run by `viewpoint_filter.py` at the end |
 
 Outputs:

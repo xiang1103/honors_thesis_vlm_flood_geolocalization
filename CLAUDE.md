@@ -426,7 +426,7 @@ Long crawls: `./scraping/run_crawl.sh` (tmux, survives disconnect).
 YouTube runs WEEKLY from cron (owner, 2026-10-24; daily from 2026-10-07 until
 then, `crontab -l`): Sunday 03:30 server time (Eastern; the quota resets at
 midnight Pacific), ONE entry, `scraping/video_scraping/run_weekly.sh`, which runs
-five steps one after another (depth, then `./deploy_site.sh` last, both added
+six steps one after another (depth, then `./deploy_site.sh` last, both added
 2026-10-26; deploy logs to `scrape_data/logs/deploy-site.log`), each needing the one before (a failed step does
 not stop the later ones; one line per step in `scrape_data/logs/youtube-weekly.log`):
 1. the scrape, the routine command above; log `scrape_data/logs/youtube-cron.log`.
@@ -450,7 +450,12 @@ blocks since), and the cron scans of 2026-11-01 (131 videos) and 2026-11-08 (121
 ran with no block. It can recur -- same IP. A proxy fallback exists (`YTDLP_PROXY` in `.env`,
 used only after the direct route is refused; unset as of 2026-10-24); see "Nightly
 from cron", "PO-token provider" and "Proxy fallback" in `scraping/video_scraping/CLAUDE.md`.
-4. water depth, `flood_depth_experiments/flood_depth/run_new.sh` -- C1-C5 answers
+4. social-media view, `flood_depth_experiments/scene_split/run_social.sh` (added
+   2026-11-18) -- scene filter, then `viewpoint_filter.py`, for flood shots not yet
+   labelled; rewrites `data/youtube_social_shots.json` + metadata. Exits each pass
+   without loading a model when nothing is pending; freest GPU (>= 58 GiB). Own
+   lock. Log `scrape_data/logs/social-view-weekly.log`. Tested under `env -i`.
+5. water depth, `flood_depth_experiments/flood_depth/run_new.sh` -- C1-C5 answers
    (`run_all.py`, `full_5cm/`) for flood shots the scan added since the last run, so
    the Videos page's depth chips cover new videos. Exits without loading a model
    when nothing is pending; up to 3 GPUs with >= 60 GiB free, picked at run time;

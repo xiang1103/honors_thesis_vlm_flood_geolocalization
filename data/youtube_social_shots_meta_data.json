@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-11-18T22:55:24+00:00",
+ "generated_at": "2026-11-19T00:39:57+00:00",
  "source_file": "data/youtube_social_shots.json",
  "note": "One row per flood SHOT inside a YouTube video whose camera view looks like social-media footage: close to the scene and filming it directly (owner's definition, 2026-11-18; decided by the view, not by who filmed it). In the set = flood shot, not AI, scene 'direct', social-view prompt 'yes'. No pixels: ids + timestamps + labels; play a shot with embed_url. in_ny / in_nyc are the video's labels; null = unknown.",
  "rule": "flood shot AND not AI AND scene == direct AND social-view answer == yes",
@@ -8,36 +8,34 @@
  "flood_shots": 15427,
  "flood_shots_social_labelled": 15427,
  "flood_shots_not_yet_labelled": 0,
- "shots": 4838,
- "videos": 1831,
- "hours": 13.1,
+ "shots": 5100,
+ "videos": 1936,
+ "hours": 13.77,
  "orientation": {
-  "vertical": 2676,
-  "landscape": 2162
+  "vertical": 2850,
+  "landscape": 2250
  },
  "in_ny": {
-  "true": 3667,
-  "false": 832,
-  "unknown": 339
+  "true": 3812,
+  "false": 925,
+  "unknown": 363
  },
  "in_nyc": {
-  "true": 2416,
-  "false": 1427,
-  "unknown": 995
+  "true": 2520,
+  "false": 1531,
+  "unknown": 1049
  },
  "flood_shots_by_scene_x_social": {
-  "direct|no": 8557,
-  "direct|yes": 4838,
-  "through_glass|yes": 517,
-  "multi_picture|no": 513,
-  "unlabelled|no": 309,
-  "unlabelled|yes": 296,
-  "multi_picture|yes": 148,
+  "direct|no": 8844,
+  "direct|yes": 5100,
+  "through_glass|yes": 542,
+  "multi_picture|no": 527,
+  "multi_picture|yes": 157,
   "studio|no": 93,
-  "through_glass|no": 70,
+  "through_glass|no": 77,
   "filmed_screen|no": 36,
   "filmed_screen|yes": 24,
-  "graphic|no": 18,
+  "graphic|no": 19,
   "graphic|yes": 5,
   "studio|yes": 3
  },
@@ -45,22 +43,22 @@
   "2007": 4,
   "2008": 8,
   "2009": 1,
-  "2010": 8,
-  "2011": 260,
-  "2012": 77,
-  "2013": 14,
+  "2010": 9,
+  "2011": 272,
+  "2012": 79,
+  "2013": 15,
   "2014": 32,
-  "2015": 16,
+  "2015": 17,
   "2016": 16,
   "2017": 115,
-  "2018": 62,
+  "2018": 65,
   "2019": 53,
-  "2020": 56,
-  "2021": 378,
-  "2022": 215,
-  "2023": 1529,
-  "2024": 353,
-  "2025": 978,
-  "2026": 663
+  "2020": 63,
+  "2021": 393,
+  "2022": 222,
+  "2023": 1617,
+  "2024": 366,
+  "2025": 1012,
+  "2026": 741
  }
 }
