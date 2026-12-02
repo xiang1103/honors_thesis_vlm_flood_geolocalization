@@ -15,8 +15,10 @@ the MEDIAN tile, so crisp news banners / logos in a few tiles do not lift a
 soft scene (they did with the whole-frame score). A shot's score is its worst
 frame. Measured on the saved frames only -- no re-download (owner).
 
-Then ONE shot per video (the sharpest), and SHORTLIST_N shots spread evenly
-over rough depth bands from the VLM's C2 answer (full_5cm). The depth answer
+Then ONE shot per video and SHORTLIST_N shots spread as evenly as the pool
+allows over rough depth bands from the VLM's C2 answer (full_5cm): diverse
+depths, not one kind (owner, 2026-12-02). A video can fill any band it has a
+shot in; scarce (deep) bands are filled first. The depth answer
 only spreads the set; it never picks a shot inside a band (that would bias the
 test toward what the model already answers). Sharpest first within a band.
 The shortlist then goes to a human keep / reject pass.
@@ -54,7 +56,7 @@ SHARP_MIN = 500
 SHORTLIST_N = 400
 GRID = 4
 # rough bands of the C2 midpoint (cm), only to spread the set
-BANDS = [("shallow <30", 0, 30), ("knee 30-60", 30, 60), ("thigh-waist 60-100", 60, 100),
+BANDS = [("ankle <15", 0, 15), ("shin 15-30", 15, 30), ("knee 30-60", 30, 60), ("thigh-waist 60-100", 60, 100),
          ("deep >=100", 100, math.inf), ("no answer / X", None, None)]
 
 
@@ -144,7 +146,8 @@ def main() -> int:
     videos = {v["video_id"]: v for v in json.loads((PROJECT / "data" / "youtube_videos.json").read_text(encoding="utf-8"))}
 
     funnel = Counter(direct_flood_shots=len(depth_readable.direct_targets()), labelled=len(labels), readable_yes=len(yes))
-    best: dict[str, dict] = {}
+    # best shot per (video, depth band): a video can fill whichever band it has a shot in
+    cand: dict[tuple[str, str], dict] = {}
     for sid, r in yes.items():
         vid = sid.split(":")[0]
         if defs.get(vid) != "hd":
@@ -153,44 +156,59 @@ def main() -> int:
         if sharp[sid] < SHARP_MIN:
             continue
         funnel["and_sharp"] += 1
-        if vid not in best or sharp[sid] > best[vid]["sharpness"]:
+        cm = midpoint_cm(c2.get(sid))
+        key = (vid, band(cm))
+        if key not in cand or sharp[sid] > cand[key]["sharpness"]:
             k = int(sid.rsplit("shot", 1)[1])
             shot = ledger[vid]["shots"][k - 1]
             start, end = float(shot["start"]), float(shot["end"])
             w, h = ledger[vid].get("width"), ledger[vid].get("height")
-            cm = midpoint_cm(c2.get(sid))
-            best[vid] = {
+            cand[key] = {
                 "shot_id": sid, "video_id": vid, "shot": k, "start_s": start, "end_s": end,
                 "frames": r["frames"], "sharpness": sharp[sid], "definition": "hd",
                 "orientation": None if not (w and h) else ("vertical" if h > w else "landscape"),
-                "c2_answer": c2.get(sid), "c2_mid_cm": cm, "depth_band": band(cm),
+                "c2_answer": c2.get(sid), "c2_mid_cm": cm, "depth_band": key[1],
                 "in_ny": videos.get(vid, {}).get("in_ny"), "in_nyc": videos.get(vid, {}).get("in_nyc"),
                 "source_url": f"https://www.youtube.com/watch?v={vid}&t={int(start)}s",
                 "embed_url": f"https://www.youtube-nocookie.com/embed/{vid}?start={int(start)}&end={math.ceil(end)}",
             }
-    funnel["one_per_video"] = len(best)
+    funnel["videos"] = len({v for v, _ in cand})
 
-    # spread evenly over the bands: round robin, sharpest first inside each band
+    # DIVERSE over depth (owner, 2026-12-02): bands as even as the pool allows.
+    # Scarcest band first, each takes an equal share of what is left; a video
+    # is used once. Inside a band vertical and landscape alternate, sharpest first.
     by_band = defaultdict(list)
-    for row in best.values():
+    for row in cand.values():
         by_band[row["depth_band"]].append(row)
-    for rows in by_band.values():
-        rows.sort(key=lambda r: -r["sharpness"])
-    pick, i = [], 0
-    while len(pick) < SHORTLIST_N and any(i < len(by_band[b]) for b, *_ in BANDS):
-        for b, *_ in BANDS:
-            if i < len(by_band[b]) and len(pick) < SHORTLIST_N:
-                pick.append(by_band[b][i])
-        i += 1
+    pool_by_band = {b: len({r["video_id"] for r in by_band[b]}) for b, *_ in BANDS}
+    used, pick = set(), []
+    order = sorted((b for b, *_ in BANDS if by_band[b]), key=lambda b: pool_by_band[b])
+    for n, b in enumerate(order):
+        share = (SHORTLIST_N - len(pick)) // (len(order) - n)
+        lanes = [sorted((r for r in by_band[b] if r["orientation"] == o), key=lambda r: -r["sharpness"])
+                 for o in ("landscape", "vertical")]
+        lanes.append(sorted((r for r in by_band[b] if r["orientation"] not in ("landscape", "vertical")),
+                            key=lambda r: -r["sharpness"]))
+        took, idx = 0, [0, 0, 0]
+        while took < share and any(idx[j] < len(lanes[j]) for j in range(3)):
+            for j in range(3):
+                while idx[j] < len(lanes[j]) and lanes[j][idx[j]]["video_id"] in used:
+                    idx[j] += 1
+                if idx[j] < len(lanes[j]) and took < share:
+                    row = lanes[j][idx[j]]
+                    idx[j] += 1
+                    used.add(row["video_id"])
+                    pick.append(row)
+                    took += 1
     funnel["shortlist"] = len(pick)
 
     tri = lambda key: dict(Counter(str(r[key]).lower() for r in pick).most_common())
     result = {
         "generated_at": now_iso(),
         "rule": f"depth_readable yes ({depth_readable.prompt_id()}) AND YouTube hd AND tile sharpness >= {SHARP_MIN}; "
-                f"one shot per video (sharpest); {SHORTLIST_N} spread over C2 depth bands, sharpest first",
+                f"one shot per video; {SHORTLIST_N} spread as evenly as possible over C2 depth bands (scarcest first), vertical / landscape alternating, sharpest first",
         "funnel": dict(funnel),
-        "pool_by_band": {b: len(by_band[b]) for b, *_ in BANDS},
+        "pool_by_band": pool_by_band,
         "shortlist_by_band": dict(Counter(r["depth_band"] for r in pick)),
         "shortlist_orientation": tri("orientation"),
         "shortlist_in_ny": tri("in_ny"),
