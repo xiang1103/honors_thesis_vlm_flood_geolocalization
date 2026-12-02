@@ -21,7 +21,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from geometry_depth import (SHOT_SET, WATERLINE, FRAME_SOURCE, img_dir, out_name, FRAMES_PER_SHOT, MAX_REF_SPREAD_CM, OUT_DIR, REF_ENTRIES, REF_TABLE,  # noqa: E402
+from geometry_depth import (SHOT_SET, WATERLINE, FRAME_SOURCE, img_dir, out_name, MAX_REF_SPREAD_CM, frame_paths, OUT_DIR, REF_ENTRIES, REF_TABLE,  # noqa: E402
                             abstain_reason, choose_shots, config_id, depth_answer, object_labels,
                             read_frames, read_vlm, ref_objects, ref_usable, vlm_size, bv_frame, scale_fix, scale_rulers)
 from scene_filter import SKIP, read_scenes  # noqa: E402
@@ -158,6 +158,30 @@ def fmt(v) -> str:
     return "--" if v is None else (f"{v:g}" if isinstance(v, (int, float)) else html.escape(str(v)))
 
 
+_SELECTION: dict | None = None
+
+
+def slice_note(sid: str, j: int) -> str:
+    """'slices' frames: the frame's time and whether it was picked or the slice's centre fallback."""
+    global _SELECTION
+    if FRAME_SOURCE != "slices":
+        return ""
+    if _SELECTION is None:
+        path = OUT_DIR / "slices" / "selection.jsonl"
+        _SELECTION = {}
+        if path.exists():
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    row = json.loads(line)
+                    _SELECTION[row["id"]] = row.get("frames") or []
+    fr = _SELECTION.get(sid, [])
+    if j >= len(fr):
+        return ""
+    f = fr[j]
+    return (f"<br><span class='muted'>{f['t']:.1f} s, " + ("picked" if f["picked"] else "fallback")
+            + f", {f['n_in_water']} in water</span>")
+
+
 def frame_cell(r: dict | None, route: str) -> str:
     if r is None:
         return '<span class="muted">not run</span>'
@@ -174,11 +198,11 @@ def frame_cell(r: dict | None, route: str) -> str:
     return f"<span class='ans'>{d:g}{pm} cm</span>" + (f"<br><span class='muted'>{span}</span>" if span else "")
 
 
-def objects_table(sid: str, frames: dict) -> str:
-    """Every object routes B/V looked at in this shot, with both sizes and depths."""
+def objects_table(sid: str, frames: dict, n: int) -> str:
+    """Every object routes B/V looked at in this shot (n frames), with both sizes and depths."""
     labels = object_labels()
     rows = []
-    for j in range(FRAMES_PER_SHOT):
+    for j in range(n):
         r = frames.get((sid, j))
         if not r or "objects_b" not in r:
             continue
@@ -264,6 +288,10 @@ def main() -> int:
            ("<p><b>Frames: 320-px scan frames.</b> The same shots at native resolution (the default): "
             "<a href='report.html'>report.html</a></p>"
             if FRAME_SOURCE == "scan" else
+            "<p><b>Frames: one per ~1 s slice of the shot (3-8 per shot), each the candidate where SAM 3 "
+            "finds the most objects standing in water</b> (native resolution; slice_frames.py). The same shots "
+            "at the scan's 3 fixed times: <a href='report.html'>report.html</a></p>"
+            if FRAME_SOURCE == "slices" else
             "<p><b>Frames: native resolution</b> (re-extracted from the video, up to 720p). The 320-px scan "
             "frames: <a href='report_scan.html'>report_scan.html</a></p>"),
            ("<p><b>Waterline: mid-seam</b> (halfway between SAM 3's object mask and the water). The same with the "
@@ -399,13 +427,16 @@ def main() -> int:
                "<label><input type='checkbox' value='BS'> only shots route BS answers</label>"
                "<label><input type='checkbox' value='real'> hide scene-filtered shots</label></nav>")
 
+    nfr = {s["id"]: len(frame_paths(s)) for s in shots}         # 3, or 3-8 for 'slices'
+
     def answered(sid: str, route: str) -> bool:
-        return any(depth_answer(frames.get((sid, j)) or {}, route) is not None for j in range(FRAMES_PER_SHOT))
+        return any(depth_answer(frames.get((sid, j)) or {}, route) is not None for j in range(nfr[sid]))
 
     order = sorted(shots, key=lambda s: (-sum(answered(s["id"], r) for r, _ in ROUTES), s["id"]))
     for shot in order:
         sid = shot["id"]
         vid, num = sid.split(":")
+        n = nfr[sid]
         scene = scenes.get(sid)
         skip = scene in SKIP
         v = vlm.get(sid, {})
@@ -417,10 +448,10 @@ def main() -> int:
                       else f"<span class='muted'>scene: {html.escape(scene or 'unlabelled')}</span>")
                    + "</h3>")
         out.append("<table class='frames'><tr><th></th>"
-                   + "".join(f"<th>frame {j + 1}</th>" for j in range(FRAMES_PER_SHOT)) + "</tr>")
+                   + "".join(f"<th>frame {j + 1}{slice_note(sid, j)}</th>" for j in range(n)) + "</tr>")
         for kind, label in (("frames", "original"), ("overlays", "masks")):
             cells = []
-            for j in range(FRAMES_PER_SHOT):
+            for j in range(n):
                 img = Path(img_dir(kind)) / f"{vid}_{num}_{j}.jpg"
                 cells.append(f"<td><a href='{img.as_posix()}' target='_blank'><img loading='lazy' "
                              f"src='{img.as_posix()}' alt='{label} {j + 1}'></a></td>"
@@ -429,19 +460,20 @@ def main() -> int:
         for route, what in ROUTES:
             out.append(f"<tr><td>route {route} <span class='muted'>({what})</span></td>"
                        + "".join(f"<td>{frame_cell(frames.get((sid, j)), route)}</td>"
-                                 for j in range(FRAMES_PER_SHOT)) + "</tr>")
+                                 for j in range(n)) + "</tr>")
         if SHOW_VLM_DEPTH:
             c1 = v.get("C1") or []
             out.append("<tr><td>VLM C1 <span class='muted'>(one frame)</span></td>"
-                       + "".join(f"<td>{fmt(c1[j] if j < len(c1) else None)}</td>" for j in range(FRAMES_PER_SHOT))
+                       + "".join(f"<td>{fmt(c1[j] if j < len(c1) and FRAME_SOURCE != 'slices' else None)}</td>"
+                                 for j in range(n))
                        + "</tr>")
-            out.append("<tr><td>VLM, whole shot</td><td colspan='3'>" + " &nbsp;·&nbsp; ".join(
+            out.append("<tr><td>VLM, whole shot</td><td colspan='" + str(n) + "'>" + " &nbsp;·&nbsp; ".join(
                 f"<span title='{html.escape(what)}'>{cond} <b>{fmt(v.get(cond))}</b></span>"
                 for cond, what in VLM_SHOT_CONDITIONS) + " <span class='muted'>(C2 3 frames, C3 + text, "
                 "C4 + typical heights, C5 + boxes, C2n 3 native frames, C6 whole shot as video"
                 + (f", {v['c6_frames']} frames" if v.get("c6_frames") else "") + ")</span></td></tr>")
         out.append("</table>")
-        out.append(objects_table(sid, frames))
+        out.append(objects_table(sid, frames, n))
         out.append("</div>")
     out.append(f"<script>{JS}</script></body></html>")
 

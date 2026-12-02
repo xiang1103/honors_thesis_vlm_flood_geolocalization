@@ -135,6 +135,16 @@ class Segmenter:
     def _class(self, image, query: str) -> list[tuple[str, float, np.ndarray]]:
         return self.instances(image, [p.strip() for p in query.split(".") if p.strip()])
 
+    def water_and_objects(self, image) -> tuple[np.ndarray, list[tuple[str, float, np.ndarray]]]:
+        """The water mask and object + wheel instances exactly as __call__ makes them, without
+        the ground and part queries (slice_frames.py scores many candidate frames with this)."""
+        found = {c: self._class(image, QUERIES[c]) for c in ("water", "object", "wheel")}
+        shape = (image.height, image.width)
+        objects = np.logical_or.reduce([m for _, _, m in found["object"] + found["wheel"]]
+                                       or [np.zeros(shape, bool)])
+        water = np.logical_or.reduce([m for _, _, m in found["water"]] or [np.zeros(shape, bool)]) & ~objects
+        return water, [x for x in found["object"] + found["wheel"] if x[2].any()]
+
     def __call__(self, image) -> Masks:
         h, w = image.height, image.width
         found = {c: self._class(image, q) for c, q in QUERIES.items()}

@@ -241,7 +241,9 @@ WHEEL_ENTRIES = ("tyre_car", "tyre_suv", "tyre_heavy", "wheel_bicycle")
 WHEEL_MIN_ROWS = 2                    # widest row at least this far below the visible top
                                       # and above the waterline
 WHEEL_NARROW = 0.9                    # top and bottom rows at most this share of the widest
-FRAME_SOURCES = ("scan", "native")    # 320-px scan frames, or native.py's re-extracted frames
+FRAME_SOURCES = ("scan", "native", "slices")   # 320-px scan frames; native_frames.py's re-extracted
+                                      # frames (the scan's 3 times); slice_frames.py's (one per ~1 s
+                                      # slice, picked by SAM 3 for objects in water; 3-8 per shot)
 
 
 DEFAULT_FRAMES = "native"             # owner, 2026-11-14 (was "scan" until then)
@@ -276,13 +278,35 @@ def img_dir(kind: str) -> str:
     return kind if FRAME_SOURCE == "scan" else f"{kind}_{FRAME_SOURCE}"
 
 
+_SLICE_COUNTS: dict[str, int] | None = None
+
+
+def slice_counts() -> dict[str, int]:
+    """shot id -> frames slice_frames.py kept (its selection.jsonl; latest row per shot)."""
+    global _SLICE_COUNTS
+    if _SLICE_COUNTS is None:
+        _SLICE_COUNTS = {}
+        path = OUT_DIR / "slices" / "selection.jsonl"
+        if path.exists():
+            for line in path.read_text(encoding="utf-8").splitlines():
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue                     # a killed run's last line
+                if row.get("frames"):
+                    _SLICE_COUNTS[row["id"]] = len(row["frames"])
+    return _SLICE_COUNTS
+
+
 def frame_paths(shot: dict) -> list[str]:
-    """The shot's frames (project-relative) for FRAME_SOURCE."""
+    """The shot's frames (project-relative) for FRAME_SOURCE. 'slices' varies per shot
+    (3-8), and is [] for a shot slice_frames.py has not done."""
     if FRAME_SOURCE == "scan":
         return shot["frames"]
     vid, num = shot["id"].split(":")
-    return [str((OUT_DIR / "native" / vid / f"{num}_{j}.jpg").relative_to(PROJECT))
-            for j in range(len(shot["frames"]))]
+    n = slice_counts().get(shot["id"], 0) if FRAME_SOURCE == "slices" else len(shot["frames"])
+    return [str((OUT_DIR / FRAME_SOURCE / vid / f"{num}_{j}.jpg").relative_to(PROJECT))
+            for j in range(n)]
 
 
 # --------------------------------------------------------------------------
@@ -452,6 +476,26 @@ def measure(points: np.ndarray, normals: np.ndarray, valid: np.ndarray, masks, r
     return s, draw
 
 
+def wet_columns(m: np.ndarray, water: np.ndarray) -> tuple[list[float], list[int], np.ndarray, list]:
+    """Routes B/V's "in water" test for one object mask: per mask column, its bottom row b
+    and the first water row w within SEAM_PX below. The waterline is taken mid-seam,
+    (b + w) / 2, and the seam width is kept as uncertainty. Returns (waterline rows,
+    seams, the wet bottom pixels, (x, b, w) per column); the object stands in water if >= MIN_OBJ_WATER_PX
+    columns qualify. Shared with slice_frames.py, so frames are picked by the same test."""
+    h = water.shape[0]
+    ys, xs = np.nonzero(m)
+    lines, seams, wet, cols = [], [], np.zeros_like(m), []
+    for x in np.unique(xs):
+        b = int(ys[xs == x].max())
+        w = np.nonzero(water[b + 1:min(h, b + 1 + SEAM_PX), x])[0]
+        if len(w):
+            lines.append(b + (w[0] + 1) / 2)
+            seams.append(int(w[0]))
+            wet[b, x] = True
+            cols.append((int(x), b, int(w[0])))
+    return lines, seams, wet, cols
+
+
 def route_b(s: dict, draw: dict, points: np.ndarray, valid: np.ndarray, masks, fy: float,
             second=None, rgb: np.ndarray | None = None) -> None:
     """Routes B/V, geometry part: every object that can be a reference and stands in
@@ -472,18 +516,8 @@ def route_b(s: dict, draw: dict, points: np.ndarray, valid: np.ndarray, masks, f
         wv = m & valid
         if wv.sum() < MIN_OBJ_PX:
             continue
-        # per mask column: its bottom row b, and the first water row w within SEAM_PX below;
-        # the waterline is taken mid-seam, (b + w) / 2, and the seam width is kept as uncertainty
         ys, xs = np.nonzero(m)
-        lines, seams, wet, cols = [], [], np.zeros_like(m), []
-        for x in np.unique(xs):
-            b = int(ys[xs == x].max())
-            w = np.nonzero(masks.water[b + 1:min(h, b + 1 + SEAM_PX), x])[0]
-            if len(w):
-                lines.append(b + (w[0] + 1) / 2)
-                seams.append(int(w[0]))
-                wet[b, x] = True
-                cols.append((int(x), b, int(w[0])))
+        lines, seams, wet, cols = wet_columns(m, masks.water)
         if len(lines) < MIN_OBJ_WATER_PX:
             continue
         if any((m & k).sum() / (m | k).sum() > DEDUP_IOU for k in kept):
@@ -1304,7 +1338,8 @@ def run(args) -> None:
     cfg = config_id()
     shots, _ = scene_kept(choose_shots(args.n, args.seed), args.scene)
     done = read_frames(cfg)
-    todo = [s for s in shots if any((s["id"], j) not in done for j in range(FRAMES_PER_SHOT))
+    todo = [s for s in shots if frame_paths(s)
+            and any((s["id"], j) not in done for j in range(len(frame_paths(s))))
             and all((PROJECT / p).exists() for p in frame_paths(s))]
     if args.limit:
         todo = todo[:args.limit]
@@ -1409,14 +1444,17 @@ def summary(scene: str = "real") -> dict:
     per_shot, secs, gaps = [], [], []
     pairs = {("A", "B"): [], ("A", "V"): [], ("B", "V"): [], ("B", "BU"): [], ("V", "VU"): [],
              ("BU", "VU"): [], ("B", "R"): [], ("V", "R"): [], ("B", "BS"): [], ("R", "BS"): []}
-    routes = {r: {"reasons": Counter(), "spread": [], "c1_same": [], "vs_c4": [], "vs_c5": [], "shots": 0}
+    routes = {r: {"reasons": Counter(), "spread": [], "c1_same": [], "vs_c4": [], "vs_c5": [], "shots": 0,
+                  "two_plus": 0, "iqr": []}
               for r in ROUTES}
-    c1_spread_all = []
+    c1_spread_all, n_frames = [], 0
     for shot in shots:
-        rows = [frames.get((shot["id"], j)) for j in range(FRAMES_PER_SHOT)]
+        n = len(frame_paths(shot))                       # 3, or 3-8 for 'slices'
+        rows = [frames.get((shot["id"], j)) for j in range(n)]
         rows = [r for r in rows if r]
-        if len(rows) < FRAMES_PER_SHOT:
+        if not n or len(rows) < n:
             continue
+        n_frames += n
         v = vlm.get(shot["id"], {})
         c1 = [midpoint_cm(x) for x in (v.get("C1") or [])]
         c1 = [x for x in c1 if x is not None]
@@ -1440,7 +1478,11 @@ def summary(scene: str = "real") -> dict:
                     answers.append(d)
             geo = round(statistics.median(answers), 1) if answers else None
             acc["shots"] += geo is not None
-            if len(answers) == FRAMES_PER_SHOT:
+            if len(answers) >= 2:
+                acc["two_plus"] += 1
+                q1, _, q3 = statistics.quantiles(answers, n=4, method="inclusive")
+                acc["iqr"].append(q3 - q1)
+            if len(answers) == n:
                 acc["spread"].append(max(answers) - min(answers))
                 if len(c1) == FRAMES_PER_SHOT:
                     acc["c1_same"].append(max(c1) - min(c1))
@@ -1458,13 +1500,16 @@ def summary(scene: str = "real") -> dict:
         "depth2": DEPTH2_ID,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "scene_filter": scene, "shots_skipped_by_scene": scene_skipped,
-        "shots": len(per_shot), "frames": len(per_shot) * FRAMES_PER_SHOT,
+        "shots": len(per_shot), "frames": n_frames,
         "routes": {route: {
             "frames_answered": acc["reasons"].get("answered", 0),
             "shots_with_answer": acc["shots"],
-            "shots_all_3_answered": len(acc["spread"]),
+            "shots_all_3_answered": len(acc["spread"]),     # = every frame of the shot (3-8 for 'slices')
+            "shots_2plus_frames_answered": acc["two_plus"],
+            "frames_answered_share": round(acc["reasons"].get("answered", 0) / n_frames, 3) if n_frames else None,
             "abstain_reasons": dict(acc["reasons"].most_common()),
             "within_shot_spread_cm": {"geometry_median": med(acc["spread"]),
+                                      "geometry_iqr_median": med(acc["iqr"]),     # shots with >= 2 answers
                                       "vlm_C1_same_shots_median": med(acc["c1_same"])},
             "geometry_minus_vlm_cm": {"C4_median": med(acc["vs_c4"]),
                                       "C4_abs_median": med([abs(x) for x in acc["vs_c4"]]),
@@ -1503,7 +1548,7 @@ def vehicle_type_check(shots: list[dict], frames: dict) -> dict:
     n = same = second = unsure = 0
     widened, err_table, err_now = [], [], []
     for shot in shots:
-        for j in range(FRAMES_PER_SHOT):
+        for j in range(len(frame_paths(shot))):
             r = frames.get((shot["id"], j))
             if not r or "objects_b" not in r:
                 continue
@@ -1538,7 +1583,7 @@ def combine_check(shots: list[dict], frames: dict) -> dict:
         n_w = n_m = 0
         moved, errs, both_multi = [], [], 0
         for shot in shots:
-            for j in range(FRAMES_PER_SHOT):
+            for j in range(len(frame_paths(shot))):
                 r = frames.get((shot["id"], j))
                 if not r or "objects_b" not in r or abstain_reason(r, route) in ("error", "no_water"):
                     continue
@@ -1566,7 +1611,7 @@ def waterline_check(shots: list[dict], frames: dict) -> dict:
     shift, inside, ok, n = [], 0, 0, 0
     rng = {r: [] for r in ("B", "V", "BU", "VU")}
     for shot in shots:
-        for j in range(FRAMES_PER_SHOT):
+        for j in range(len(frame_paths(shot))):
             r = frames.get((shot["id"], j))
             if not r or "objects_b" not in r:
                 continue
@@ -1597,7 +1642,7 @@ def scale_check(shots: list[dict], frames: dict) -> dict:
     predicted / true = fix_a / fix_b (1 = MoGe's error is the same at both, the fix carries over)."""
     fixes, kinds, pairs, n_frames, n_two = [], {}, [], 0, 0
     for shot in shots:
-        for j in range(FRAMES_PER_SHOT):
+        for j in range(len(frame_paths(shot))):
             r = frames.get((shot["id"], j))
             if not r or "rulers" not in r:
                 continue
@@ -1634,7 +1679,7 @@ def ruler_check(shots: list[dict], frames: dict) -> dict:
     from collections import Counter
     ratio, kinds, whys = [], Counter(), Counter()
     for shot in shots:
-        for j in range(FRAMES_PER_SHOT):
+        for j in range(len(frame_paths(shot))):
             r = frames.get((shot["id"], j))
             if not r or "objects_b" not in r:
                 continue

@@ -966,6 +966,51 @@ which is why `both` "answers" more frames: those are frames whose objects
 disagree by up to the sedan-SUV gap. Answers on frames both rules answer move a
 median 0.2 cm.
 
+### Frames picked per time slice (2026-12-02)
+
+**Why.** The three frames were the scan's fixed times (10 / 50 / 90 % of the shot), chosen for
+the old per-shot "flood?" check, not for geometry. On the native pilot `no_object_in_water`
+was the commonest abstain (41 of 138 frames), 21 shots had no B answer, and 13 of B's 26
+answered shots rested on ONE frame. An object can stand in the water at some other moment of
+the shot.
+
+**What** (`slice_frames.py`, owner's design). The shot is cut into equal time slices -- one per
+full second, 5-8 (shots under 5 s: 3-4, so a slice is never much under 1 s) -- and each slice
+keeps ONE frame, so the frames still cover the shot from start to end. Inside a slice, 3-8
+candidates (4 per second) are scored by SAM 3 alone with routes B / V's own in-water test
+(`wet_columns`): usable objects (reference phrase, in water, top not cut off, people >= 25 px),
+then the largest one's visible height in px, then sharpness (Laplacian variance). No usable
+object -> the slice's centre (`picked: false`). The video is downloaded to a temp dir and
+deleted. Pilot: 1,948 candidates -> 315 kept frames (284 after the scene filter), 236 picked
+and 79 fallbacks; SAM 3 ~1 s per candidate; one YouTube bot check after 2 videos, cleared on
+the first 2-h retry.
+
+**Result** (46 shots, same code `geo:692ccc73` vs `geo:1f0e4357` -- only the frames differ):
+
+| route | shots answered, fixed 3 -> slices | frames answered | shots with >= 2 frames answered | within-shot IQR median, cm |
+|---|---|---|---|---|
+| B  | 26 -> **33** | 34% -> 44% | 13 -> 26 | 5.4 -> 7.4 |
+| V  | 31 -> **40** | 46% -> 42% | 23 -> 34 | 16.5 -> 8.9 |
+| BU | 28 -> 33 | 35% -> 42% | | 13.7 (slices) |
+| VU | 33 -> 38 | 40% -> 39% | | 13.4 (slices) |
+| R  | 4 -> 8 | 4% -> 5% | | |
+| BS | 5 -> 9 | 6% -> 7% | | |
+| A  | 2 -> 5 | 1% -> 2% | | |
+
+- `no_object_in_water` per frame 30% -> 24%. B gained 8 shots and lost 1; V gained 10, lost 1.
+- Where both answer, the shot's B answer moved by a median 5.7 cm (p90 37); V by 23.3 cm
+  (p90 91.5) -- V rests on the VLM's free size guesses, which change with the frame.
+- V's `objects_disagree` rose 11% -> 21% of frames: the score favours frames with MORE
+  objects, and V's sizes (no range) disagree more often when there are several. B's weighted
+  combine did not (4% -> 3%).
+- Cost: 2.1x the frames for geometry, 2.8x the objects for the VLM (168 -> 467).
+- Nothing is checked against ground truth: more answers, and answers from more than one
+  moment, not "better" ones.
+
+Open: score by the single best object instead of the count (may undo V's extra
+disagreement); whether to make `slices` the default and run it on the test set
+(`GEO_SET=testset` works with it unchanged).
+
 ## Dry-scene calibration (2026-11-03)
 
 Question: can SAM 3 + MoGe-2 measure objects of known size correctly? Tested
