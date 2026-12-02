@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -34,6 +34,9 @@ QUERIES = {
                "concrete barrier. guardrail. bollard. trash can."),
     "wheel": "tire. wheel.",
 }
+#: Parts with a fixed real size (route R's rulers, 2026-12-02). Kept OUT of the water / ground /
+#: object masks, so adding them changes nothing for routes A / B / V.
+PART_QUERY = "license plate."
 SAM3_THRESHOLD = 0.40
 MAX_BOXES = 12          # per class
 #: Segmenter.zoom: crop = object box + ZOOM_PAD x its size on each side (context for
@@ -46,7 +49,7 @@ ZOOM_MIN_SCORE = 0.5
 
 
 def segmenter_id() -> str:
-    cfg = json.dumps(["sam3", QUERIES, SAM3_THRESHOLD, MAX_BOXES])
+    cfg = json.dumps(["sam3", QUERIES, SAM3_THRESHOLD, MAX_BOXES, "parts", PART_QUERY])
     return "sam3:" + hashlib.sha256(cfg.encode()).hexdigest()[:8]
 
 
@@ -58,6 +61,7 @@ class Masks:
     wheels: list[np.ndarray]  # one bool mask per detected wheel / tyre
     instances: list[tuple[str, float, np.ndarray]]  # every object + wheel instance: (phrase, score, mask)
     labels: dict[str, list[str]]  # class -> the phrases that fired, for the record
+    parts: list[tuple[str, float, np.ndarray]] = field(default_factory=list)  # PART_QUERY instances
 
 
 class Segmenter:
@@ -134,6 +138,7 @@ class Segmenter:
     def __call__(self, image) -> Masks:
         h, w = image.height, image.width
         found = {c: self._class(image, q) for c, q in QUERIES.items()}
+        parts = [x for x in self._class(image, PART_QUERY) if x[2].any()]
 
         def union(c: str) -> np.ndarray:
             ms = [m for _, _, m in found[c]]
@@ -145,4 +150,5 @@ class Segmenter:
         return Masks(water=water, ground=ground, objects=objects,
                      wheels=[m for _, _, m in found["wheel"] if m.any()],
                      instances=[x for x in found["object"] + found["wheel"] if x[2].any()],
-                     labels={c: sorted({p for p, _, _ in f}) for c, f in found.items()})
+                     labels={c: sorted({p for p, _, _ in f}) for c, f in found.items()},
+                     parts=parts)

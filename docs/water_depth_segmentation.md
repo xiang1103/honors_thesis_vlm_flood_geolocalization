@@ -745,6 +745,47 @@ some objects pass or fail `visible_taller_than_size` and the outlier rule.
 BU's within-shot spread is larger (18.5 vs 5.7 cm, few shots with all 3
 frames answered).
 
+### Route R: scale from a licence plate or tyre on the object (2026-12-02)
+
+Config `geo:886213d9` (adds the SAM 3 part query `"license plate."`, kept out of
+the water / object masks, so A / B / V / BU / VU are unchanged; all 285 object
+labels copied, no VLM rerun). Idea: B's error is mostly MoGe's cm per pixel.
+A part of the SAME object with a fixed real size is at the same distance, so
+`cm/px = part cm / part px` needs no depth model.
+
+- **Rulers and their sizes**: licence plate, US 30.5 cm wide (width/height
+  1.2-3.5) or EU 52 cm (3.5-6); tyre diameter from the table (`tyre_car` /
+  `tyre_suv` / `tyre_heavy`, picked from the vehicle's entry by `TYRE_FOR`).
+- **Linking part -> object, by position, not by the VLM** (`attach_parts`):
+  each plate / tyre mask goes to the object whose box holds >= 80% of it, the
+  one whose mask holds most of it; used only if >= 50% lies inside the
+  object's MASK, it is above the object's waterline, not cut by the frame, and
+  >= 8 px. The object's own size is still the VLM's table pick, as in B.
+- **Tyre in water measures itself**: its widest row is the hub and spans the
+  diameter, so depth = D/2 - (waterline - hub) x D / widest px.
+- Tyre checks: hub visible (`wheel_hub`), visible height <= widest row (a
+  round tyre is never taller than wide), with the top visible not oval.
+- People are not measured by R (pose in B uses no scale).
+
+Results, 46 shots: **R answers 17 frames / 11 shots** (B 43 / 25); within-shot
+spread 7.1 cm (2 shots with all 3 frames). Same frame: **B - R median +9.9 cm
+(abs 9.9, n 11)**, V - R +11.1 (abs 12.8, n 10) -- R reads shallower. 57 objects
+got a ruler: tyres 49, plates 8 (6 of them together with a tyre). Why the rest
+did not: VLM picked no entry 89, no plate / tyre on the object 68, tyre seen
+at an angle 23, person 19, top hidden 11.
+
+**The ruler disagrees with MoGe, and plates disagree with tyres.** MoGe's cm/px
+÷ ruler's: quartiles 0.46 / 0.62 / 0.87 overall; plates alone median 0.96 (8,
+spread 0.17-1.72); tyres 0.4-0.55 before the height check, 0.62 after. Looking
+at 12 tyre crops: side-on tyres give 0.6-1.15; the low ratios are tyres seen
+from the front / back (they look narrow), dark blobs in spray, and angled dark
+tyres. So a tyre's widest row is often NOT its diameter, which makes R's scale
+too large and its depths too shallow. This also bears on the dry calibration's
+"wheels read 0.76x": part of that is likely foreshortened tyres rather than
+MoGe, since plates read ~1.0x there too. Not settled: R's tyre rulers need a
+side-on check that works (a VLM yes/no on the crop, or rim ellipse shape);
+plates are cleaner but rare (8 objects in 138 frames).
+
 ## Dry-scene calibration (2026-11-03)
 
 Question: can SAM 3 + MoGe-2 measure objects of known size correctly? Tested

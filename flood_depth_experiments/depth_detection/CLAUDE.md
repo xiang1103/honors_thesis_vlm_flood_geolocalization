@@ -20,6 +20,10 @@ overriding another:
   (6) below; the waterline is mid-seam, the seam stored as uncertainty.
 - **BU / VU**: B / V with UniDepth v2's distance and focal (`DEPTH2_ID`; per object
   `*_u` fields), same masks and labels; route A stays MoGe-2 only.
+- **R (ruler)**: B with cm per pixel from a licence plate (SAM 3 `PART_QUERY`) or tyre on the same
+  object, linked by position (`attach_parts`, mask containment), not MoGe; a tyre in water measures
+  itself (diameter / 2 - waterline to hub, / its widest row). People not measured. 2026-12-02: 17
+  frames / 11 shots; tyres seen at an angle make the scale too large (doc, "Route R").
 - Per object `method`: `top` (size - visible), `pose` (people: ViTPose keypoints
   -> share of stature under water x stature; B uses people only this way),
   `hub` (tyre with its top hidden: diameter / 2 - hub row to waterline).
@@ -55,7 +59,7 @@ summaries are in their own subfolders / `summary_<name>.json` -- keep them.
 ## Ids and resume
 
 - Geometry rows are keyed by `config_id()` (hash of every geometry setting and
-  `segmenter_id()`); current native `geo:b50935f3` (+ UniDepth v2 as second depth, 2026-11-18; before: `geo:c7fd7194`, scan `geo:97b6f4e6`). Changing anything there is a new
+  `segmenter_id()`); current native `geo:886213d9` (+ licence-plate parts for route R, 2026-12-02; before: `geo:b50935f3` + UniDepth v2, `geo:c7fd7194`, scan `geo:97b6f4e6`). Changing anything there is a new
   config: a full rerun, old rows kept. Readers use the current config only.
 - Object labels are keyed `(id, frame, k, config, prompt_id)`. `k` is the
   object's index in that config's `objects_b`, so labels are only valid for

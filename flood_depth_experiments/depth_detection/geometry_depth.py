@@ -137,7 +137,28 @@ DEDUP_IOU = 0.6                       # two phrases' masks overlapping more = on
 MAX_VLM_SIZE_CM = 1000.0              # route V: a VLM size above this (or <= 0) is not an answer
 MAX_REF_SPREAD_CM = 25.0              # routes B/V: objects kept within +-half of this of the median;
                                       # the rest are dropped as outliers if a majority is kept
-ROUTES = ("A", "B", "V", "BU", "VU")  # A plane, B table sizes, V VLM sizes; BU / VU = B / V on UniDepth v2
+ROUTES = ("A", "B", "V", "BU", "VU", "R")  # A plane, B table sizes, V VLM sizes; BU / VU = B / V on UniDepth v2;
+                                      # R = B with the scale from a plate / tyre on the object (below)
+# Route R (2026-12-02): "size - visible height" like B, but cm per pixel comes from a part of
+# the SAME object whose real size is fixed (a licence plate, a tyre), not from MoGe's distance /
+# focal. Part and object are at the same distance, so the depth model's scale error cancels.
+# Parts are linked to their object by POSITION (their mask inside the object's), never by the
+# VLM; the object's own size is still the VLM's table pick, as in B. At GPU time route_b stores
+# every candidate part on its best parent (`parts`); the checks below are applied at read time.
+RULER_MIN_MASK_PX = 12                # stored: part mask pixels
+RULER_STORE_BOX = 0.8                 # stored: share of the part inside the parent's box
+RULER_MIN_INSIDE = 0.5                # used: share of the part's mask inside the parent's MASK
+RULER_MIN_PX = 8                      # used: plate width / tyre widest row in px
+PLATES = {"us": (30.5, (1.2, 3.5)), "eu": (52.0, (3.5, 6.0))}   # width cm, width/height px range
+#: tyre entry per vehicle entry: the tyre a vehicle part is measured against
+TYRE_FOR = {"car_sedan": "tyre_car", "car_suv_small": "tyre_suv", "car_suv_large": "tyre_suv",
+            "pickup_full": "tyre_suv", "pickup_mid": "tyre_suv", "minivan": "tyre_suv",
+            "van_full": "tyre_suv", "box_truck": "tyre_heavy", "bus_transit": "tyre_heavy",
+            "bus_school": "tyre_heavy"}
+WHEEL_MAX_OVAL = 1.2                  # tyre with its top visible: (hub - top) / half its widest row;
+                                      # more = seen at an angle, its width shrunk
+WHEEL_MAX_TALL = 1.0                  # any tyre: visible height / widest row; a round tyre's visible
+                                      # part is never taller than its diameter (front / back views are)
 
 # People (2026-11-14): a person's height varies too much for "size - visible", but WHERE on
 # the body the water reaches does not: ViTPose keypoints above the water give the body's
@@ -178,7 +199,8 @@ def config_id(frames: str | None = None) -> str:
     parts = [MOGE_ID, segmenter_id(), GROUND_NORMAL_MAX_DEG, PLANE_MAX_TILT_DEG,
              SLOPE_MAX_DEG, RANSAC_ITERS, WATERLINE_PX, VERTICAL_MAX_COS,
              MAX_RANGE_M, "route-b-objects-seam", REF_PHRASES, MIN_OBJ_PX, MIN_OBJ_WATER_PX, SEAM_PX,
-             MAX_OBJECTS, DEDUP_IOU, "pose+widths", POSE_ID, "depth2", DEPTH2_ID]
+             MAX_OBJECTS, DEDUP_IOU, "pose+widths", POSE_ID, "depth2", DEPTH2_ID,
+             "parts", RULER_MIN_MASK_PX, RULER_STORE_BOX]
     if frames != "scan":
         parts.append(f"frames:{frames}")
     return "geo:" + hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:8]
@@ -421,7 +443,44 @@ def route_b(s: dict, draw: dict, points: np.ndarray, valid: np.ndarray, masks, f
         draw["objects"].append((top, int(round(line)), int(xs.min()), int(xs.max()), k))
         if len(objs) == MAX_OBJECTS:
             break
+    attach_parts(objs, kept, masks)
     s["objects_b"] = objs
+
+
+def attach_parts(objs: list[dict], obj_masks: list[np.ndarray], masks) -> None:
+    """Route R, geometry part: every licence plate and tyre SAM 3 found, stored on the object
+    whose box holds it most (>= RULER_STORE_BOX), with its share inside that object's mask and
+    its pixel size. Tyres: per-row widths, for the hub row and the widest row."""
+    h, w = masks.water.shape
+    cands = [("plate", sc, m) for _, sc, m in masks.parts]
+    cands += [("wheel", sc, m) for ph, sc, m in masks.instances if ph in ("tire", "wheel")]
+    seen: list[tuple[str, np.ndarray]] = []
+    for kind, sc, pm in sorted(cands, key=lambda x: -x[1]):
+        n = int(pm.sum())
+        if n < RULER_MIN_MASK_PX or not objs:
+            continue
+        if any(kk == kind and (pm & q).sum() / (pm | q).sum() > DEDUP_IOU for kk, q in seen):
+            continue
+        seen.append((kind, pm))
+        ys, xs = np.nonzero(pm)
+        x0, x1, y0, y1 = int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max())
+        in_box = []
+        for o in objs:
+            bx0, by0, bx1, by1 = o["box"]
+            in_box.append(float(pm[by0:by1 + 1, bx0:bx1 + 1].sum()) / n)
+        in_mask = [float((pm & om).sum()) / n for om in obj_masks]
+        order = sorted(range(len(objs)), key=lambda i: (in_mask[i], in_box[i]), reverse=True)
+        k = next((i for i in order if in_box[i] >= RULER_STORE_BOX
+                  and (pm & obj_masks[i]).sum() / (pm | obj_masks[i]).sum() <= DEDUP_IOU), None)
+        if k is None:                                  # (IoU > DEDUP_IOU: the object IS this part)
+            continue
+        rec = {"kind": kind, "score": sc, "box": [x0, y0, x1, y1], "w_px": x1 - x0 + 1, "h_px": y1 - y0 + 1,
+               "in_mask": round(in_mask[k], 2), "in_box": round(in_box[k], 2),
+               "parents": sum(b >= RULER_STORE_BOX for b in in_box),
+               "edge": x0 == 0 or y0 == 0 or x1 == w - 1 or y1 == h - 1}
+        if kind == "wheel":
+            rec.update(top_px=y0, widths=[int(pm[y].sum()) for y in range(y0, y1 + 1)])
+        objs[k].setdefault("parts", []).append(rec)
 
 
 # --------------------------------------------------------------------------
@@ -517,6 +576,65 @@ def pose_fraction(o: dict, head_top: bool = False) -> tuple[float | None, str | 
     return round(float(max(0.0, (line - icpt) / slope)), 3), None
 
 
+def tyre_scale(o: dict, diameter_cm: float, top_visible: bool) -> tuple[float | None, float | None, str | None]:
+    """(cm per px, hub row, None) from a tyre's own widest row = its diameter, or (None, None, why).
+    The widest row must be the hub (wheel_hub: narrower above and below). With the top visible
+    the tyre must look round, not oval -- an angled tyre's width shrinks, its height does not."""
+    hub = wheel_hub(o)
+    if hub is None:
+        return None, None, "no_hub"
+    widest = max(o["widths"])
+    if widest < RULER_MIN_PX:
+        return None, None, "ruler_too_small"
+    if len(o["widths"]) > WHEEL_MAX_TALL * widest or \
+            (top_visible and (hub - o["top_px"]) / (widest / 2) > WHEEL_MAX_OVAL):
+        return None, None, "wheel_oblique"
+    return diameter_cm / widest, hub, None
+
+
+def rulers(o: dict, entry: dict) -> tuple[list[dict], str | None]:
+    """The usable rulers on object o (table entry `entry`): plates and tyres stored by
+    attach_parts that sit inside its mask, entirely above its waterline, not cut by the frame,
+    and pass the shape checks. -> ([{kind, cm_per_px, rel_err}], why none)."""
+    out, whys = [], []
+    for p in o.get("parts", []):
+        if p["in_mask"] < RULER_MIN_INSIDE:
+            whys.append("ruler_not_inside")
+            continue
+        if p["edge"]:
+            whys.append("ruler_cut_off")
+            continue
+        if p["kind"] == "plate":
+            if p["box"][3] >= o["line_px"] - 1:
+                whys.append("ruler_under_water")
+                continue
+            ratio = p["w_px"] / max(p["h_px"], 1)
+            kind = next((k for k, (_, (lo, hi)) in PLATES.items() if lo <= ratio < hi), None)
+            if kind is None:
+                whys.append("ruler_wrong_shape")
+                continue
+            if p["w_px"] < RULER_MIN_PX:
+                whys.append("ruler_too_small")
+                continue
+            out.append({"kind": f"plate_{kind}", "cm_per_px": PLATES[kind][0] / p["w_px"],
+                        "rel_err": 1 / p["w_px"]})
+        else:
+            tyre = REF_ENTRIES.get(TYRE_FOR.get(entry["id"], ""))
+            if tyre is None:
+                whys.append("no_tyre_size")
+                continue
+            scale, _, why = tyre_scale(p, tyre["top_cm"], top_visible=False)
+            if scale is None:
+                whys.append(why)
+                continue
+            out.append({"kind": tyre["id"], "cm_per_px": scale,
+                        "rel_err": (tyre["max_cm"] - tyre["min_cm"]) / 2 / tyre["top_cm"] + 1 / max(p["widths"])})
+    if out:
+        return out, None
+    from collections import Counter
+    return [], Counter(whys).most_common(1)[0][0] if whys else "no_ruler"
+
+
 def ref_objects(s: dict, route: str) -> list[dict]:
     """Per object: {k, phrase, size_cm, entry, method, depth_cm or None, why}.
     method: 'top' (size - visible height), 'pose' (people: fraction under water x stature),
@@ -539,7 +657,7 @@ def ref_objects(s: dict, route: str) -> list[dict]:
             r["why"] = "top_cut_off" if o["top_at_edge"] else "not_labelled"
             continue
         said = lab.get("vlm_object") or ""
-        if route == "B":
+        if route in ("B", "R"):
             e = REF_ENTRIES.get(lab.get("entry") or lab.get("entry_vehicle") or "")
             if e is None:
                 r["why"] = "not_in_table"
@@ -554,6 +672,9 @@ def ref_objects(s: dict, route: str) -> list[dict]:
             if size is None:
                 r["why"] = "no_vlm_size"
                 continue
+        if route == "R":
+            ruler_depth(r, o, e, lab)
+            continue
         if person:
             frac, why = pose_fraction(o, head_top=not o["top_at_edge"] and lab.get("top_visible") is True)
             if frac is not None:
@@ -583,6 +704,50 @@ def ref_objects(s: dict, route: str) -> list[dict]:
             continue
         r["depth_cm"] = max(0.0, d)
     return out
+
+
+def ruler_depth(r: dict, o: dict, e: dict, lab: dict) -> None:
+    """Route R for one object, in place on its ref_objects row r. Tyres measure themselves
+    (diameter / 2 - waterline to hub, scaled by their own widest row); any other object needs a
+    ruler on it and its top visible: size - visible px x the ruler's cm per px. People are not
+    measured by R (their pose method in B uses no scale at all)."""
+    top_vis = not o["top_at_edge"] and lab.get("top_visible") is not False
+    if e["id"].startswith("person"):
+        r["why"] = "person_no_ruler"
+        return
+    if e["id"] in WHEEL_ENTRIES:
+        scale, hub, why = tyre_scale(o, e["top_cm"], top_visible=top_vis and lab.get("top_visible") is True)
+        if scale is None:
+            r["why"] = why
+            return
+        vis = round((o["line_px"] - hub) * scale, 1)
+        rel = (e["max_cm"] - e["min_cm"]) / 2 / e["top_cm"] + 1 / max(o["widths"])
+        r.update(size_cm=e["top_cm"], method="tyre_self", visible_cm=vis, ruler=e["id"],
+                 cm_per_px=round(scale, 3), moge_cm_per_px=o["cm_per_px"])
+        d = round(e["top_cm"] / 2 - vis, 1)
+        r["err_cm"] = round(e["top_cm"] / 2 * rel + vis * rel, 1)
+    else:
+        if not top_vis:
+            r["why"] = "top_cut_off" if o["top_at_edge"] else "top_hidden"
+            return
+        if not ref_usable(e):
+            r["why"] = "size_varies"
+            return
+        rs, why = rulers(o, e)
+        if not rs:
+            r["why"] = why
+            return
+        scale = float(np.median([x["cm_per_px"] for x in rs]))
+        rel = float(np.median([x["rel_err"] for x in rs]))
+        vis = round(o["visible_px"] * scale, 1)
+        r.update(size_cm=e["top_cm"], method="ruler", visible_cm=vis,
+                 ruler="+".join(sorted({x["kind"] for x in rs})), cm_per_px=round(scale, 3),
+                 moge_cm_per_px=o["cm_per_px"], err_cm=round(vis * rel, 1))
+        d = round(e["top_cm"] - vis, 1)
+    if d < MIN_DEPTH_CM:
+        r["why"] = "visible_taller_than_size"
+        return
+    r["depth_cm"] = max(0.0, d)
 
 
 def bv_frame(s: dict, route: str) -> dict:
@@ -877,7 +1042,7 @@ def summary(scene: str = "real") -> dict:
 
     per_shot, secs, gaps = [], [], []
     pairs = {("A", "B"): [], ("A", "V"): [], ("B", "V"): [], ("B", "BU"): [], ("V", "VU"): [],
-             ("BU", "VU"): []}
+             ("BU", "VU"): [], ("B", "R"): [], ("V", "R"): []}
     routes = {r: {"reasons": Counter(), "spread": [], "c1_same": [], "vs_c4": [], "vs_c5": [], "shots": 0}
               for r in ROUTES}
     c1_spread_all = []
@@ -946,6 +1111,7 @@ def summary(scene: str = "real") -> dict:
                                                      "abs_median": med([abs(v) for v in l])}
                                  for (x, y), l in pairs.items()},
         "vlm_size_check": vlm_size_check(),
+        "ruler_check": ruler_check(shots, frames),
         "contact_minus_shore_level_cm_median": med(gaps),
         "seconds_per_frame_median": med(secs),
         "per_shot": per_shot,
@@ -958,6 +1124,27 @@ def summary(scene: str = "real") -> dict:
         os.fsync(fh.fileno())
     os.replace(tmp, OUT_DIR / name)
     return res
+
+
+def ruler_check(shots: list[dict], frames: dict) -> dict:
+    """Route R's objects: how MoGe's cm per px compares with the ruler's (MoGe / ruler; 1 = same
+    scale, < 1 = MoGe reads things smaller), and why objects got no R depth."""
+    from collections import Counter
+    ratio, kinds, whys = [], Counter(), Counter()
+    for shot in shots:
+        for j in range(FRAMES_PER_SHOT):
+            r = frames.get((shot["id"], j))
+            if not r or "objects_b" not in r:
+                continue
+            for o in ref_objects(r, "R"):
+                if o.get("cm_per_px"):
+                    ratio.append(o["moge_cm_per_px"] / o["cm_per_px"])
+                    kinds[o["ruler"]] += 1
+                else:
+                    whys[o["why"]] += 1
+    q = np.percentile(ratio, [25, 50, 75]).round(2).tolist() if ratio else None
+    return {"objects_with_ruler": len(ratio), "rulers": dict(kinds.most_common()),
+            "moge_over_ruler_scale_q25_50_75": q, "no_ruler_depth": dict(whys.most_common())}
 
 
 def vlm_size_check() -> dict:

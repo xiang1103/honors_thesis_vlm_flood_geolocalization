@@ -30,7 +30,8 @@ ROUTES = [("A", "water level − dry-ground plane"),
           ("B", "table size − visible height"),
           ("V", "VLM's size − visible height"),
           ("BU", "route B, UniDepth v2 distances"),
-          ("VU", "route V, UniDepth v2 distances")]
+          ("VU", "route V, UniDepth v2 distances"),
+          ("R", "table size − visible height, scale from a licence plate / tyre on the object")]
 #: full_5cm's shot-level conditions (C1 is per frame, shown in the frame columns)
 VLM_SHOT_CONDITIONS = [("C2", "3 frames together"), ("C3", "+ uploader text"),
                        ("C4", "+ typical object heights"), ("C5", "+ detector boxes"),
@@ -76,7 +77,7 @@ const boxes = document.querySelectorAll('nav input');
 for (const box of boxes) box.addEventListener('change', () => {
   const on = {}; boxes.forEach(b => on[b.value] = b.checked);
   document.querySelectorAll('.shot').forEach(s => {
-    const hide = (on.A && !s.dataset.a) || (on.B && !s.dataset.b) || (on.V && !s.dataset.v) || (on.BU && !s.dataset.bu) || (on.VU && !s.dataset.vu)
+    const hide = (on.A && !s.dataset.a) || (on.B && !s.dataset.b) || (on.V && !s.dataset.v) || (on.BU && !s.dataset.bu) || (on.VU && !s.dataset.vu) || (on.R && !s.dataset.r)
       || (on.real && s.dataset.skip);
     s.style.display = hide ? 'none' : '';
   });
@@ -87,6 +88,16 @@ for (const box of boxes) box.addEventListener('change', () => {
 #: abstain codes -> plain words (frame level and object level)
 REASONS = {
     "no_second_depth": "no UniDepth depth on this object",
+    "person_no_ruler": "person: route R does not measure people (pose in B needs no scale)",
+    "no_ruler": "no licence plate or tyre found on it",
+    "ruler_not_inside": "plate / tyre not inside the object's mask",
+    "ruler_cut_off": "plate / tyre cut off by the frame",
+    "ruler_under_water": "plate under the waterline",
+    "ruler_wrong_shape": "plate: wrong width / height ratio",
+    "ruler_too_small": "plate / tyre under 8 px",
+    "no_tyre_size": "no tyre size for this vehicle type",
+    "no_hub": "tyre: hub row not visible",
+    "wheel_oblique": "tyre seen at an angle (oval)",
     "no_water": "no flood water found",
     "error": "processing error",
     "not_measured": "not measured (older run)",
@@ -119,6 +130,10 @@ METHOD = {
     "top": "",
     "pose": "<br><span class='muted'>keypoints: {fraction:.0%} of {size_cm:g} cm under water</span>",
     "hub": "<br><span class='muted'>top hidden; hub: {size_cm:g}/2 − {visible_cm:g} cm</span>",
+    "ruler": "<br><span class='muted'>±{err_cm:g}; {ruler}: {cm_per_px:.2f} cm/px (MoGe {moge_cm_per_px:.2f}); "
+             "{size_cm:g} − {visible_cm:g}</span>",
+    "tyre_self": "<br><span class='muted'>±{err_cm:g}; own width: {cm_per_px:.2f} cm/px (MoGe {moge_cm_per_px:.2f}); "
+                 "{size_cm:g}/2 − {visible_cm:g}</span>",
 }
 
 
@@ -156,7 +171,8 @@ def objects_table(sid: str, frames: dict) -> str:
         v = {o["k"]: o for o in ref_objects(r, "V")}
         bu = {o["k"]: o for o in ref_objects(r, "BU")}
         vu = {o["k"]: o for o in ref_objects(r, "VU")}
-        drop = {x: set(bv_frame(r, x)["dropped"]) for x in ("B", "V", "BU", "VU")}
+        rr = {o["k"]: o for o in ref_objects(r, "R")}
+        drop = {x: set(bv_frame(r, x)["dropped"]) for x in ("B", "V", "BU", "VU", "R")}
         vid, num = sid.split(":")
         for o in r["objects_b"]:
             k = o["k"]
@@ -186,14 +202,15 @@ def objects_table(sid: str, frames: dict) -> str:
                 + f")</span></td><td class='num'>{dcell(b[k], 'B')}</td><td class='num'>{dcell(v[k], 'V')}</td>"
                 + (f"<td class='num'>{o['visible_cm_u']:g} <span class='muted'>({o['dist_m_u']:g} m)</span></td>"
                    if "visible_cm_u" in o else "<td class='num muted'>–</td>")
-                + f"<td class='num'>{dcell(bu[k], 'BU')}</td><td class='num'>{dcell(vu[k], 'VU')}</td></tr>")
+                + f"<td class='num'>{dcell(bu[k], 'BU')}</td><td class='num'>{dcell(vu[k], 'VU')}</td>"
+                + f"<td class='num'>{dcell(rr[k], 'R')}</td></tr>")
     if not rows:
         return "<p class='muted'>No reference object standing in water in any frame.</p>"
-    return (f"<details><summary>Objects in water used by routes B / V ({len(rows)})</summary><table class='obj'><tr><th>frame</th><th>#</th><th>object</th><th>SAM 3 phrase</th>"
+    return (f"<details><summary>Objects in water used by routes B / V / R ({len(rows)})</summary><table class='obj'><tr><th>frame</th><th>#</th><th>object</th><th>SAM 3 phrase</th>"
             "<th>VLM: what it is</th><th>top visible</th><th>table entry (VLM's pick) → size</th>"
             "<th class='num'>VLM size cm</th><th class='num'>visible cm</th><th class='num'>B depth cm</th>"
             "<th class='num'>V depth cm</th><th class='num'>visible cm, UniDepth</th>"
-            "<th class='num'>BU depth cm</th><th class='num'>VU depth cm</th></tr>" + "".join(rows) + "</table></details>")
+            "<th class='num'>BU depth cm</th><th class='num'>VU depth cm</th><th class='num'>R depth cm</th></tr>" + "".join(rows) + "</table></details>")
 
 
 def main() -> int:
@@ -224,6 +241,10 @@ def main() -> int:
            "<li><b>B</b> -- for each object standing in water: its height from the size table (the VLM says which "
            "entry it is) minus the part visible above the water.</li>"
            "<li><b>V</b> -- the same, but the height is the VLM's own estimate, asked without the table.</li>"
+           "<li><b>R</b> -- like B, but centimetres per pixel come from a licence plate (US 30.5 cm / EU 52 cm "
+           "wide) or tyre (the table's diameter) on the same object, not from MoGe's distance; a tyre in water "
+           "measures itself (diameter / 2 − waterline to hub). Plates and tyres are tied to their object by "
+           "position (inside its mask).</li>"
            "<li>Objects whose top is hidden: <b>people</b> use pose keypoints (where on the body the water "
            "reaches × stature); <b>tyres</b> under a wheel arch use the hub row (half the diameter).</li>"
            "<li>B and V give a frame one answer: the median of its objects, after dropping objects more than "
@@ -239,6 +260,11 @@ def main() -> int:
     out.append("<tr><td>shots with an answer</td>"
                + "".join(f"<td class='num'>{fmt(sr.get(r, {}).get('shots_with_answer'))}</td>" for r, _ in ROUTES)
                + "</tr></table>")
+    rc = summ.get("ruler_check") or {}
+    if rc:
+        out.append(f"<p class='muted'>Route R: {rc.get('objects_with_ruler')} objects measured with a ruler "
+                   f"({', '.join(f'{k} {v}' for k, v in (rc.get('rulers') or {}).items())}). MoGe's cm per pixel ÷ "
+                   f"the ruler's, quartiles {rc.get('moge_over_ruler_scale_q25_50_75')} (1 = the same scale).</p>")
     diffs = summ.get("route_differences_cm", {})
     if diffs:
         out.append("<p class='muted'>Same frame answered by two routes: " + "; ".join(
@@ -297,6 +323,7 @@ def main() -> int:
                "<label><input type='checkbox' value='B'> only shots route B answers</label>"
                "<label><input type='checkbox' value='V'> only shots route V answers</label>"
                "<label><input type='checkbox' value='BU'> only shots route BU answers</label>"
+               "<label><input type='checkbox' value='R'> only shots route R answers</label>"
                "<label><input type='checkbox' value='VU'> only shots route VU answers</label>"
                "<label><input type='checkbox' value='real'> hide scene-filtered shots</label></nav>")
 
