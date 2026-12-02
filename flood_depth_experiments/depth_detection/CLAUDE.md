@@ -33,6 +33,10 @@ overriding another:
   measured by any licence plate / stop sign in the frame (true size / MoGe's size at the
   part; `frame_rulers`, `scale_fix`). `scale_check` in the summary = the two-ruler test (one
   ruler's fix predicts the other's size). Doc, "Route BS".
+- **Vehicle type, second ask** (2026-12-02): `object_sizes.py` also asks, for every object whose
+  table pick is a vehicle, the best type + a second choice (`vehicle_types.jsonl`, keyed by the
+  object, not the config). Where the best type differs from the table pick, the size's +- widens
+  to cover both (`size_half_range`; `GEO_VEHICLE_TYPES=both` adds the second choice). Doc, "Vehicle type asked again".
 - **Waterline**: both stored per object -- mid-seam (`line_px`) and the image edge in the seam
   (`line_edge_px`, `edge_waterline`); `GEO_WATERLINE=edge` makes every route read the edge
   (`summary_edge.json`, `report_edge.html`); default mid-seam. Doc, "Waterline from the image".

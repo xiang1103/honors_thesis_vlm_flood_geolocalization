@@ -214,6 +214,10 @@ def objects_table(sid: str, frames: dict) -> str:
                    f"{'' if ref_usable(e) else ', not used: size varies'}</span>") if e else \
                 ("<span class='muted'>none / can't tell</span>" if lab else "<span class='muted'>not asked</span>")
 
+            more = [REF_ENTRIES[i]["label"] for i in (b[k].get("types") or [])[1:]]
+            if more:
+                ent += (f"<br><span class='muted'>could also be (vehicle-type question): "
+                        f"{html.escape(', '.join(more))} → wider ±</span>")
             vsz = fmt(vlm_size(lab)) if vlm_size(lab) is not None or lab.get("vlm_top_cm") is None \
                 else "<span class='muted'>implausible</span>"
             rows.append(
@@ -308,6 +312,12 @@ def main() -> int:
                    + "; ".join(f"{k}: {v['frames_weighted']} frames answered (plain median {v['frames_median']}), "
                                f"moved {v['moved_5cm_or_more']} of {v['frames_both']} by ≥ 5 cm, ± median {v['err_cm_q25_50_75'][1] if v['err_cm_q25_50_75'] else '–'} cm"
                                for k, v in cc.items()) + ". Route V's sizes are the VLM's own, with no range: plain median.</p>")
+    vt = summ.get("vehicle_type_check") or {}
+    if vt.get("vehicles_with_answer"):
+        out.append(f"<p class='muted'>Vehicle type, asked again with a second choice: {vt['vehicles_with_answer']} vehicles; "
+                   f"best answer = the table pick on {vt['first_is_table_pick']}, a second type on {vt['gave_second']}, "
+                   f"cannot tell on {vt['cannot_tell']}; ± widened on {vt['range_widened']} (median ± "
+                   f"{vt['err_cm_median_table_range']} → {vt['err_cm_median_with_types']} cm).</p>")
     wc = summ.get("waterline_check") or {}
     if wc:
         rg = wc.get("object_depth_range_cm") or {}

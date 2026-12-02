@@ -929,6 +929,43 @@ apart), so weighting rarely moves an answer; where it does, a tighter object
 decides: e.g. `s0eAgfxMfXg` f2, a bus tyre (26.6 +- 6.9) over two bus bodies
 (102 +- 23.5); `HAjn-D7TXKk` f1, one mailbox over another farther off.
 
+### Vehicle type asked again, with a second choice (2026-12-02)
+
+A wrong vehicle type (sedan 145 / small SUV 170 / pickup 195 cm) is the largest
+size error, and the object's +- (above) did not include it. New, separate
+question (`object_sizes.py`, `PROMPT_VEHICLE_ALT`, `vehtype:61d8ff63`) for every
+object whose table pick is a vehicle: the frame with the red box + a close-up,
+"part may be hidden by water; best type and, if it could be another, the second
+most likely; or cannot tell". Stored in `vehicle_types.jsonl`, keyed by the
+object itself (shot, frame, frame size, phrase, box), not the geometry config;
+parsed again at read time (the model answers bare letters, one per line, more
+often than "first: X"). Runs in the same model load as the labels.
+
+The table pick stays the depth's centre. The size's +- widens to the farthest
+size of every type in play (`size_half_range`): the pick, the best answer, and
+with `GEO_VEHICLE_TYPES=both` the second choice; "cannot tell" = all passenger
+types. A side effect: entries with an asymmetric range (van 205-285 around 250)
+now use their far side.
+
+Pilot, 67 vehicles: best answer = the table pick on **50 (75%)**; the 17 others
+are mostly sedan -> small SUV (11) and sedan -> pickup (4). A second choice on
+**51 of 67**, even when the best answer matches -- so the second choice says
+little about doubt, and default `first` widens only where the two questions
+disagree. 0 "cannot tell".
+
+| | plain median | weighted, `first` (default) | weighted, `both` |
+|---|---|---|---|
+| route B frames answered | 43 | 47 | 50 |
+| B objects_disagree | 9 | 5 | 2 |
+| vehicle +-, median | -- | 7.8 -> 9.4 cm (25 widened) | 7.8 -> 35.3 cm (49) |
+| B frame +-, quartiles | -- | 5.0 / 8.0 / 12.0 | 6.5 / 9.6 / 19.8 |
+| R +-, median | -- | 18 | 37 |
+
+Wider +- also loosens the outlier rule (an object is kept within its own +-),
+which is why `both` "answers" more frames: those are frames whose objects
+disagree by up to the sedan-SUV gap. Answers on frames both rules answer move a
+median 0.2 cm.
+
 ## Dry-scene calibration (2026-11-03)
 
 Question: can SAM 3 + MoGe-2 measure objects of known size correctly? Tested

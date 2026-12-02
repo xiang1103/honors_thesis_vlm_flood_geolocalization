@@ -911,7 +911,7 @@ def ref_objects(s: dict, route: str) -> list[dict]:
                 r["why"] = "no_vlm_size"
                 continue
         if route == "R":
-            ruler_depth(r, o, e, lab)
+            ruler_depth(r, o, e, lab, s)
             continue
         if person:
             frac, why = pose_fraction(o, head_top=not o["top_at_edge"] and lab.get("top_visible") is True)
@@ -945,7 +945,8 @@ def ref_objects(s: dict, route: str) -> list[dict]:
             r.update(size_cm=size, method="top")
             d = round(size - o["visible_cm"], 1)
             if route == "B":
-                r["err_cm"] = round((e["max_cm"] - e["min_cm"]) / 2 + seam_cm(o), 1)
+                r["err_cm"] = round(size_half_range(e, s, o) + seam_cm(o), 1)
+                r["types"] = size_types(e, s, o)
         if d < MIN_DEPTH_CM:
             r["why"] = "visible_taller_than_size"
             continue
@@ -995,7 +996,7 @@ def scale_fix(s: dict) -> tuple[float | None, str | None]:
     return float(np.median(fixes)), None
 
 
-def ruler_depth(r: dict, o: dict, e: dict, lab: dict) -> None:
+def ruler_depth(r: dict, o: dict, e: dict, lab: dict, s: dict) -> None:
     """Route R for one object, in place on its ref_objects row r. Tyres measure themselves
     (diameter / 2 - waterline to hub, scaled by their own widest row); any other object needs a
     ruler on it and its top visible: size - visible px x the ruler's cm per px. People are not
@@ -1035,12 +1036,53 @@ def ruler_depth(r: dict, o: dict, e: dict, lab: dict) -> None:
         r.update(size_cm=e["top_cm"], method="ruler", visible_cm=vis,
                  ruler="+".join(sorted({x["kind"] for x in rs})), cm_per_px=round(scale, 3),
                  moge_cm_per_px=o["cm_per_px"],
-                 err_cm=round(vis * rel + (e["max_cm"] - e["min_cm"]) / 2 + o.get("seam_px", 0) / 2 * scale, 1))
+                 err_cm=round(vis * rel + size_half_range(e, s, o) + o.get("seam_px", 0) / 2 * scale, 1),
+                 types=size_types(e, s, o))
         d = round(e["top_cm"] - vis, 1)
     if d < MIN_DEPTH_CM:
         r["why"] = "visible_taller_than_size"
         return
     r["depth_cm"] = max(0.0, d)
+
+
+VEHICLE_IDS = {e["id"] for e in REF_TABLE["entries"]
+               if e["id"].startswith(("car_", "pickup_", "minivan", "van_", "box_truck", "bus_"))}
+#: which vehicle-type answers widen the size's +-: "first" = only when the best answer differs from the
+#: table pick (two independent questions disagree); "both" = also the second choice (the VLM names one for
+#: 51 of the pilot's 67 vehicles, even when sure). Env GEO_VEHICLE_TYPES.
+VEHICLE_TYPES = os.environ.get("GEO_VEHICLE_TYPES", "first")
+PASSENGER_IDS = ("car_sedan", "car_suv_small", "car_suv_large", "pickup_full", "pickup_mid", "minivan")
+_ALT: dict | None = None
+
+
+def vehicle_alt(s: dict, o: dict) -> dict | None:
+    """object_sizes.py's vehicle-type answer for this object (best + second choice), or None."""
+    global _ALT
+    from object_sizes import alt_key, read_alt
+    if _ALT is None:
+        _ALT = read_alt()
+    return _ALT.get(alt_key(s.get("id"), s.get("frame"), s.get("size"), o["phrase"], o["box"]))
+
+
+def size_types(e: dict, s: dict, o: dict) -> list[str]:
+    """The table entries an object's size could be: its table pick, and for a vehicle every type the
+    vehicle-type question named (first, second; 'cannot tell' = every passenger type)."""
+    ids = [e["id"]]
+    a = vehicle_alt(s, o) if e["id"] in VEHICLE_IDS else None
+    if a:
+        more = [a.get("type_first")] + ([a.get("type_second")] if VEHICLE_TYPES == "both" else []) \
+            + (list(PASSENGER_IDS) if a.get("type_unsure") else [])
+        ids += [i for i in more if i and i not in ids]
+    return ids
+
+
+def size_half_range(e: dict, s: dict, o: dict) -> float:
+    """The size's +- around the table pick: half the entry's range, or, when the vehicle-type
+    question named other types, the farthest of their ranges from the pick's size."""
+    ids = size_types(e, s, o)
+    lo = min(REF_ENTRIES[i]["min_cm"] for i in ids)
+    hi = max(REF_ENTRIES[i]["max_cm"] for i in ids)
+    return max((e["max_cm"] - e["min_cm"]) / 2, e["top_cm"] - lo, hi - e["top_cm"])
 
 
 def seam_cm(o: dict) -> float:
@@ -1439,6 +1481,7 @@ def summary(scene: str = "real") -> dict:
         "scale_check": scale_check(shots, frames),
         "waterline_check": waterline_check(shots, frames),
         "combine_check": combine_check(shots, frames),
+        "vehicle_type_check": vehicle_type_check(shots, frames),
         "contact_minus_shore_level_cm_median": med(gaps),
         "seconds_per_frame_median": med(secs),
         "per_shot": per_shot,
@@ -1451,6 +1494,40 @@ def summary(scene: str = "real") -> dict:
         os.fsync(fh.fileno())
     os.replace(tmp, OUT_DIR / name)
     return res
+
+
+def vehicle_type_check(shots: list[dict], frames: dict) -> dict:
+    """Vehicles in route B: how the vehicle-type question (best + second choice) compares with the
+    table pick, and how much it widens the objects' +-."""
+    from collections import Counter
+    n = same = second = unsure = 0
+    widened, err_table, err_now = [], [], []
+    for shot in shots:
+        for j in range(FRAMES_PER_SHOT):
+            r = frames.get((shot["id"], j))
+            if not r or "objects_b" not in r:
+                continue
+            objs = {o["k"]: o for o in r["objects_b"]}
+            for x in ref_objects(r, "B"):
+                e = REF_ENTRIES.get(x.get("entry") or "")
+                if not e or e["id"] not in VEHICLE_IDS:
+                    continue
+                a = vehicle_alt(r, objs[x["k"]])
+                if not a:
+                    continue
+                n += 1
+                same += a.get("type_first") == e["id"]
+                second += a.get("type_second") is not None
+                unsure += bool(a.get("type_unsure"))
+                h = size_half_range(e, r, objs[x["k"]])
+                widened.append(h > (e["max_cm"] - e["min_cm"]) / 2)
+                if x.get("err_cm") is not None:
+                    err_now.append(x["err_cm"])
+                    err_table.append(x["err_cm"] - h + (e["max_cm"] - e["min_cm"]) / 2)
+    med = lambda v: round(float(np.median(v)), 1) if v else None  # noqa: E731
+    return {"vehicles_with_answer": n, "first_is_table_pick": same, "gave_second": second, "cannot_tell": unsure,
+            "range_widened": int(sum(widened)), "err_cm_median_table_range": med(err_table),
+            "err_cm_median_with_types": med(err_now)}
 
 
 def combine_check(shots: list[dict], frames: dict) -> dict:
