@@ -32,12 +32,14 @@ at most 5 cm wide, or X -- under five input conditions:
 | `depth_review.py` | data behind the site's depth answers |
 | `splits.py` | train/val/test hook by VIDEO, unused |
 | `depth_readable.py` | TEST-SET pick (owner, 2026-12-02): VLM yes/no per direct-view flood shot, 3 frames -- could a person judge the depth against an everyday thing in the water? General wording on purpose (owner rejected a fixed object list as limiting). Labels in `depth_readable/` |
-| `depth_test_shortlist.py` | test-set shortlist: readable yes + YouTube HD + tile sharpness >= 500 (median of 4x4 tiles of the 320 px frames, worst frame; banners don't lift it), one shot per video, 400 spread over C2 depth bands -> `depth_test/shortlist.json`, then a human keep / reject pass |
+| `depth_test_shortlist.py` | test-set shortlist: readable yes + YouTube HD + tile sharpness >= 500 (median of 4x4 tiles of the 320 px frames, worst frame; banners don't lift it), one shot per video, 400 spread as evenly as possible over five C2 depth bands, vertical / landscape alternating -> `depth_test/shortlist.json`, then a human keep / reject pass |
 
 Outputs, `scrape_data/experiments/flood_depth/`:
 - `full_5cm/` -- **the current full run** (cm prompt): `answers_<i>of<n>.jsonl`,
   `refs_*`, `long_*`, `run.json`, `video_labels.json` (read by
   `data_view_server.py` /videos.html and the deployed site).
+- `depth_readable/` -- the test-set yes / no labels (`labels_*.jsonl`, `summary.json`).
+- `depth_test/` -- `shortlist.json` (the 400), `sharpness.json`, `definition.json` (caches).
 - `full/` -- the earlier L0-L5 run, kept. `items.jsonl`, `predictions.jsonl`,
   `results.json` -- the 300-item pilot.
 
@@ -55,6 +57,41 @@ Median 16 frames per shot. Results (midpoints, cm):
   going from one frame to three -- it does not make answers converge.
 - C6 still clusters on a few values: 10-15 (13 shots), 25-30 (11), 100-105 (7).
 - vs geometry: C6 - B median -8 (abs 33, n 25), C6 - V -16 (abs 21, n 31).
+
+## Depth TEST SET shortlist (owner, 2026-12-02)
+
+Goal: a few hundred shots to test water-depth detection on. Owner's rule:
+the best shots are ones a PERSON could label -- an everyday thing of familiar
+size stands in the water and shows where it reaches -- and they must be
+DIVERSE, not one kind of depth or scene. Shots are picked by readability and
+clarity, never by how well a depth method answers.
+
+- `depth_readable.py`, prompt `readable:f73cf6e7`: "could a person judge the
+  depth against some everyday thing in the water, clearly enough to see where
+  the water meets it?" The owner chose this general wording over a prompt
+  listing objects (person / car / ...), which was limiting. A first, stricter
+  object-list prompt (`readable:df276e46`) said yes to 41 of 60 sample shots,
+  about half of them weak; the general one 20 of 60, mostly good, losing some
+  person-in-water shots. All 14,585 direct-view flood shots: 5,032 yes.
+- Resolution: YouTube's `definition` (hd = uploaded at >= 720p). Our own
+  downloads say little: capped at 720p tall, so vertical videos come down at
+  ~360 px wide; saved frames are 320 px.
+- Sharpness: TILE sharpness, median over a 4 x 4 grid of the Laplacian
+  variance, worst of the 3 frames. The whole-frame score was fooled by crisp
+  news banners over soft scenes. Cut 500. The owner judged it good enough: no
+  full-resolution measuring, no scan change, no re-download.
+- Diversity: five bands of the C2 answer (ankle < 15, shin 15-30, knee 30-60,
+  thigh-waist 60-100, deep >= 100 cm), filled as evenly as the pool allows,
+  scarcest first; one shot per video; vertical / landscape alternate.
+
+Result (2026-12-02): 5,032 readable -> 4,489 HD -> 2,382 sharp (930 videos)
+-> 400: ankle 89, shin 90, knee 90, thigh-waist 84, deep 47 (every deep video
+there is); vertical 167; NY 304. Deep is the limit -- more would mean easing
+HD or sharpness. Owner reviewed samples: "these pictures look good".
+
+Next: a keep / reject page for the 400 (decisions read back from storage, not
+browser-only). Whether the kept shots then get human DEPTH labels is the
+owner's call -- it would reopen "no human labels" (2026-10-21) for this set only.
 
 ## Gotchas
 
@@ -74,4 +111,5 @@ Median 16 frames per shot. Results (midpoints, cm):
   users' jobs can fill the GPU meanwhile: on 2026-11-10 shard 1/3 died with CUDA
   OOM on GPU 1. Its shots are simply left unanswered (no retry); the next
   `run_new.sh` picks them up, since resume reads every shard's answers.
-- Depths stay in cm; no human labels or labelling page are planned (owner).
+- Depths stay in cm; no human labels or labelling page are planned (owner),
+  except possibly for the test-set shortlist above -- ask first.

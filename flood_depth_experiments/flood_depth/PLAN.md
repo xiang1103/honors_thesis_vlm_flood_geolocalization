@@ -237,6 +237,12 @@ still builds all of it.
 
 ## Next steps, in order
 
+**Test set (2026-12-02):** a 400-shot shortlist picked for human
+readability and diversity is built (`depth_readable.py`,
+`depth_test_shortlist.py`; see "Depth TEST SET shortlist" in this folder's
+`CLAUDE.md`). Next is a keep / reject pass on it; if the owner then wants
+depth labels, the kept shots replace the 300 pilot items in step 1.
+
 1. **Labelling page + guide** (one example image per level), server-side labels
    in `labels.jsonl`. Label the 300 pilot items; a second person labels the
    same 300 → human ceiling.

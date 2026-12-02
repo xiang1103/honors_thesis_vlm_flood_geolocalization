@@ -16,7 +16,9 @@ Flow: `scene_split/scan_shots.py` writes the shot ledger and the frames
 (`scrape_data/youtube_shot_scan/`) -> `flood_depth/` asks the VLM for depth on
 every eligible flood shot (`full_5cm/`, shown on the site's Videos page) ->
 `depth_detection/` measures depth from geometry on a 50-shot pilot and puts it
-next to the VLM's answers (`geometry/report.html`, local only).
+next to the VLM's answers (`geometry/report.html`, local only). A 400-shot
+depth TEST SET shortlist (readable by a person, HD, sharp, diverse depths) is
+in `flood_depth/` ("Depth TEST SET shortlist", 2026-12-02).
 
 ## Rules that apply to all three (owner's decisions)
 
@@ -43,7 +45,9 @@ next to the VLM's answers (`geometry/report.html`, local only).
 ## Weekly cron
 
 `scraping/video_scraping/run_weekly.sh` runs the shot scan (`scene_split/run_scan.sh`,
-step 3) and the depth catch-up (`flood_depth/run_new.sh`, step 4) every Sunday.
+step 3), the scene + social-view labels (`scene_split/run_social.sh`, step 4) and the
+depth catch-up (`flood_depth/run_new.sh`, step 5) every Sunday.
 Cron has no `$USER` and `PATH=/usr/bin:/bin` -- test any change to these
 scripts under `env -i HOME=$HOME PATH=/usr/bin:/bin` (both broke that way,
-fixed 2026-11-10). `depth_detection/` is not in cron.
+fixed 2026-11-10). `depth_detection/` and the test-set scripts
+(`flood_depth/depth_readable.py`, `depth_test_shortlist.py`) are not in cron.

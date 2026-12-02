@@ -846,3 +846,7 @@ Priority is MyCoast and MyCoast-like sources (owner's direction, 2026-09-28).
    Items are flood shots from the shot scan; the VLM is asked an ordinal
    depth level (L0-L5, X) under input conditions C1-C5. Human labels and the
    labelling page do not exist yet. Outputs in `scrape_data/experiments/flood_depth/`.
+   TEST SET (2026-12-02): 400 shots a person could read the depth from (an everyday
+   thing in the water), HD, tile-sharp, spread over five depth bands --
+   `flood_depth/depth_readable.py` + `depth_test_shortlist.py`; next a keep / reject
+   pass. Details: "Depth TEST SET shortlist" in `flood_depth_experiments/flood_depth/CLAUDE.md`.
