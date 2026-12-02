@@ -335,7 +335,7 @@ flood_depth_experiments/ scene_split/ (shot detection + per-shot flood scan,
 image_review_web/  + image_review_server.py   news review site (human + model)  :8765
 data_view_web/    + data_view_server.py     data_view, read-only, two tabs    :8768
                                                /: MyCoast photos (app.js)
-                                               /videos.html: valid flood videos -- shots + depth C1-C5 + social-view marks (videos.js)
+                                               /videos.html: valid flood videos -- shots + depth C1-C5 + social-view + depth test-set marks (videos.js)
 export_site.py    static copy of data_view for hosting -> site_build/ (gitignored)
 make_metadata.py  writes data/news/meta_data.json (news dataset snapshot)
 make_mycoast_metadata.py  writes data/mycoast_meta_data.json (MyCoast snapshot)

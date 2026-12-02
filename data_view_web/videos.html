@@ -28,6 +28,10 @@
           social media: the camera is close to the scene and films it directly (a phone view is typical but
           not required). The VLM judged each shot from its three frames; views through a window or windscreen,
           studios and screens are left out.</p>
+        <p class="browser-note"><b>Depth test set</b> marks the 400 high-quality shots picked for testing
+          water-depth detection: a person could judge the depth against an everyday thing standing in the water,
+          the upload is HD, the frames are sharp, and the set is spread over depths from ankle-deep to over a metre.
+          One shot per video.</p>
       </div>
     </header>
 
@@ -61,6 +65,14 @@
             </select>
           </label>
           <label>
+            <span>Depth test set</span>
+            <select id="testFilter">
+              <option value="all">All videos</option>
+              <option value="with">With a test-set shot</option>
+              <option value="without">Without</option>
+            </select>
+          </label>
+          <label>
             <span>Sort</span>
             <select id="sortOrder">
               <option value="newest">Newest upload</option>
@@ -81,7 +93,7 @@
           <p id="resultCount">Loading videos…</p>
           <p class="browser-note">Timeline: <span class="key key-flood">flood shot</span>
             <span class="key key-dry">not flood</span> <span class="key key-gap">no shot (transition)</span>
-            <span class="key key-social">social-media view</span>.
+            <span class="key key-social">social-media view</span> <span class="key key-test">depth test set</span>.
             Frames are the scan's own stills; the player loads from YouTube.</p>
         </div>
         <span id="pageStatus"></span>
@@ -117,6 +129,7 @@
               <select id="shotFilter">
                 <option value="flood">Flood shots</option>
                 <option value="social">Social-view shots</option>
+                <option value="test">Depth test-set shots</option>
                 <option value="all">All shots</option>
                 <option value="dry">Not-flood shots</option>
               </select>

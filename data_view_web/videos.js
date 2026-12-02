@@ -32,6 +32,7 @@ const ui = {
   location: $("#location"),
   depthFilter: $("#depthFilter"),
   socialFilter: $("#socialFilter"),
+  testFilter: $("#testFilter"),
   sortOrder: $("#sortOrder"),
   search: $("#search"),
   resultCount: $("#resultCount"),
@@ -122,10 +123,10 @@ function timeline(item, large = false, onPick = null) {
   const duration = item.duration_s || Math.max(1, ...item.shots.map((s) => s.end));
   item.shots.forEach((shot, index) => {
     const block = node(onPick ? "button" : "span",
-      `tl-shot ${shot.flood ? "tl-flood" : "tl-dry"}${shot.social ? " tl-social" : ""}`);
+      `tl-shot ${shot.flood ? "tl-flood" : "tl-dry"}${shot.social ? " tl-social" : ""}${shot.test ? " tl-test" : ""}`);
     block.style.left = `${(100 * shot.start) / duration}%`;
     block.style.width = `${Math.max(0.3, (100 * (shot.end - shot.start)) / duration)}%`;
-    block.title = `#${index + 1} ${clock(shot.start)}–${clock(shot.end)} ${shot.flood ? "flood" : "not flood"}${shot.social ? ", social-media view" : ""}`;
+    block.title = `#${index + 1} ${clock(shot.start)}–${clock(shot.end)} ${shot.flood ? "flood" : "not flood"}${shot.social ? ", social-media view" : ""}${shot.test ? ", depth test set" : ""}`;
     if (onPick) {
       block.type = "button";
       block.dataset.index = index;
@@ -199,7 +200,8 @@ function renderCard(item, index) {
   body.append(node("p", "card-meta",
     [item.published ? `uploaded ${item.published.slice(0, 10)}` : "", clock(item.duration_s),
       `${item.n_flood} flood shot${item.n_flood === 1 ? "" : "s"}`,
-      item.n_social ? `${item.n_social} social view` : ""].filter(Boolean).join(" · ")));
+      item.n_social ? `${item.n_social} social view` : "",
+      item.n_test ? "depth test set" : ""].filter(Boolean).join(" · ")));
   card.append(body);
   return card;
 }
@@ -214,6 +216,9 @@ function matches(item, words) {
   const social = ui.socialFilter.value;
   if (social === "with" && !item.n_social) return false;
   if (social === "without" && item.n_social) return false;
+  const test = ui.testFilter.value;
+  if (test === "with" && !item.n_test) return false;
+  if (test === "without" && item.n_test) return false;
   if (words.length) {
     const haystack = item._search || (item._search = `${item.title}\n${item.video_id}`.toLowerCase());
     if (!words.every((word) => haystack.includes(word))) return false;
@@ -243,6 +248,7 @@ function renderSummary() {
     + `${s.with_depth.toLocaleString()} have water-depth estimates. `
     + (s.social_shots ? `${s.social_shots.toLocaleString()} flood shots in ${s.social_videos.toLocaleString()} videos `
       + "have a social-media view. " : "")
+    + (s.test_shots ? `${s.test_shots.toLocaleString()} shots are in the depth test set. ` : "")
     + `${s.nyc.toLocaleString()} in NYC, ${s.ny_not_nyc.toLocaleString()} elsewhere in New York State, `
     + `${s.outside_ny.toLocaleString()} outside New York, ${s.location_unknown.toLocaleString()} unknown.`;
 }
@@ -292,7 +298,7 @@ function playShot(index) {
 }
 
 function shotCard(item, shot, index) {
-  const card = node("article", `shot-card ${shot.flood ? "shot-flood" : "shot-dry"}${shot.social ? " shot-social" : ""}`);
+  const card = node("article", `shot-card ${shot.flood ? "shot-flood" : "shot-dry"}${shot.social ? " shot-social" : ""}${shot.test ? " shot-test" : ""}`);
   card.dataset.index = index;
   if (index === state.activeShot) card.classList.add("is-active");
 
@@ -323,6 +329,7 @@ function shotCard(item, shot, index) {
     node("span", "", `${clock(shot.start)}–${clock(shot.end)} (${(shot.end - shot.start).toFixed(1)} s)`),
     node("span", `badge ${shot.flood ? "yes" : "no"}`, `${shot.flood ? "FLOOD" : "NOT FLOOD"} ${yes}/${shot.answers.length}`));
   if (shot.social) head.append(node("span", "badge social", "SOCIAL VIEW"));
+  if (shot.test) head.append(node("span", "badge test", "DEPTH TEST SET"));
   card.append(head);
   if (shot.depth) card.append(depthChips(shot.depth));
   return card;
@@ -334,7 +341,7 @@ function renderShots() {
   const mode = ui.shotFilter.value;
   const cards = item.shots
     .map((shot, index) => [shot, index])
-    .filter(([shot]) => mode === "all" || (mode === "social" ? shot.social : (mode === "flood") === shot.flood))
+    .filter(([shot]) => mode === "all" || (mode === "social" ? shot.social : mode === "test" ? shot.test : (mode === "flood") === shot.flood))
     .map(([shot, index]) => shotCard(item, shot, index));
   ui.shotList.replaceChildren(...cards);
   ui.shotCount.textContent = `${cards.length} of ${item.n_shots} shots`;
@@ -362,6 +369,7 @@ function renderViewer() {
     : "not estimated yet"));
   rows.push(metadataRow("Social-media view", item.n_social
     ? `${item.n_social} of ${item.n_flood} flood shots` : "none of its flood shots"));
+  rows.push(metadataRow("Depth test set", item.n_test ? "1 shot (marked gold)" : "no"));
   rows.push(metadataRow("Video id", item.video_id));
   ui.viewerMetadata.replaceChildren(...rows);
   ui.viewerDescription.textContent = item.description || "";
@@ -390,7 +398,14 @@ function syncSocialHighlight() {
 ui.socialFilter.addEventListener("change", syncSocialHighlight);
 syncSocialHighlight();
 
-for (const control of [ui.location, ui.depthFilter, ui.socialFilter, ui.sortOrder]) {
+/** Same for "With a test-set shot": those shots turn gold. */
+function syncTestHighlight() {
+  document.body.classList.toggle("highlight-test", ui.testFilter.value === "with");
+}
+ui.testFilter.addEventListener("change", syncTestHighlight);
+syncTestHighlight();
+
+for (const control of [ui.location, ui.depthFilter, ui.socialFilter, ui.testFilter, ui.sortOrder]) {
   control.addEventListener("change", () => {
     state.page = 1;
     renderGrid();
