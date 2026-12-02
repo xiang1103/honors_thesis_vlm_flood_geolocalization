@@ -15,6 +15,7 @@
 set -u
 cd "$(dirname "$0")/../.."
 PY=/home/liu47/conda_envs/newEnv_local/bin/python3
+export HF_HUB_DISABLE_PROGRESS_BARS=1   # no "Loading weights" bars in the log (transformers reads this too)
 LOG=scrape_data/logs/social-view-weekly.log
 mkdir -p scrape_data/logs scrape_data/experiments/flood_depth
 exec >>"$LOG" 2>&1
