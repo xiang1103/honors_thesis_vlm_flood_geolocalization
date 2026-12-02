@@ -137,6 +137,21 @@ MIN_OBJ_WATER_PX = 3                  # routes B/V: mask columns whose bottom ha
 SEAM_PX = 6                           # routes B/V: SAM leaves a 3-6 px seam between object and water
                                       # (the waterline itself, splash, shadow); 2026-11-10, measured:
                                       # 3 px -> 60 frames with an object in water, 6 px -> 75
+# Waterline from the image (2026-12-02): SAM 3 leaves a 3-6 px seam between an object's mask and
+# the water, and the mid-seam line is a guess. Per mask column, the row where the colour changes
+# most sharply (CIE Lab, averaged over 3 columns), searched from EDGE_ABOVE_PX above the mask's
+# bottom to EDGE_BELOW_PX below the first water row; the FIRST strong peak from the top (calm
+# water mirrors the object below the real line). A straight line is fitted over the columns,
+# columns off it by > EDGE_FIT_PX dropped; the object's line = median over ALL its seam columns of
+# the edge row (clear columns) or the mid-seam row (the rest); too few clear columns -> mid-seam.
+# Both lines are stored; WATERLINE (env GEO_WATERLINE) picks which one the routes read.
+EDGE_ABOVE_PX = 3
+EDGE_BELOW_PX = 2
+EDGE_MIN_LAB = 8.0                    # a column's edge: colour change >= this (delta E, Lab)
+EDGE_STRONG = 0.5                     # first local peak >= this share of the column's strongest
+EDGE_FIT_PX = 2.0
+WATERLINES = ("mid", "edge")
+WATERLINE = os.environ.get("GEO_WATERLINE", "mid")
 MAX_OBJECTS = 10                      # routes B/V: per frame, highest SAM 3 score first
 DEDUP_IOU = 0.6                       # two phrases' masks overlapping more = one object
 MAX_VLM_SIZE_CM = 1000.0              # route V: a VLM size above this (or <= 0) is not an answer
@@ -219,8 +234,13 @@ FRAME_SOURCE = os.environ.get("GEO_FRAMES", DEFAULT_FRAMES)   # which frames rea
 
 
 def out_name(stem: str, ext: str) -> str:
-    """summary / report file name: plain for the default frames, else suffixed (report_scan.html)."""
-    return f"{stem}.{ext}" if FRAME_SOURCE == DEFAULT_FRAMES else f"{stem}_{FRAME_SOURCE}.{ext}"
+    """summary / report file name: plain for the default frames and waterline, else suffixed
+    (report_scan.html, report_edge.html)."""
+    if FRAME_SOURCE != DEFAULT_FRAMES:
+        stem += f"_{FRAME_SOURCE}"
+    if WATERLINE != "mid":
+        stem += f"_{WATERLINE}"
+    return f"{stem}.{ext}"
 
 
 def config_id(frames: str | None = None) -> str:
@@ -229,7 +249,8 @@ def config_id(frames: str | None = None) -> str:
              SLOPE_MAX_DEG, RANSAC_ITERS, WATERLINE_PX, VERTICAL_MAX_COS,
              MAX_RANGE_M, "route-b-objects-seam", REF_PHRASES, MIN_OBJ_PX, MIN_OBJ_WATER_PX, SEAM_PX,
              MAX_OBJECTS, DEDUP_IOU, "pose+widths", POSE_ID, "depth2", DEPTH2_ID,
-             "parts", RULER_MIN_MASK_PX, RULER_STORE_BOX, "stop", STOP_POST_GAP_PX, "frame-rulers"]
+             "parts", RULER_MIN_MASK_PX, RULER_STORE_BOX, "stop", STOP_POST_GAP_PX, "frame-rulers",
+             "edge-waterline-per-column", EDGE_ABOVE_PX, EDGE_BELOW_PX, EDGE_MIN_LAB, EDGE_STRONG, EDGE_FIT_PX]
     if frames != "scan":
         parts.append(f"frames:{frames}")
     return "geo:" + hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:8]
@@ -338,7 +359,7 @@ def _pct(v: np.ndarray, q: float) -> float | None:
 
 
 def measure(points: np.ndarray, normals: np.ndarray, valid: np.ndarray, masks, rng,
-            fy: float, second=None) -> tuple[dict, dict]:
+            fy: float, second=None, rgb: np.ndarray | None = None) -> tuple[dict, dict]:
     """One frame -> (stored numbers, drawing info). Heights are along gravity, metres;
     fy = MoGe's vertical focal length in pixels (route B)."""
     h, w = valid.shape
@@ -353,7 +374,7 @@ def measure(points: np.ndarray, normals: np.ndarray, valid: np.ndarray, masks, r
                "ground_px": int(ground.sum())}
     draw = {"contact": np.zeros((h, w), bool), "shore": np.zeros((h, w), bool),
             "obj_line": np.zeros((h, w), bool), "objects": []}
-    route_b(s, draw, points, valid, masks, fy, second)
+    route_b(s, draw, points, valid, masks, fy, second, rgb)
 
     plane = fit_ground_plane(points[ground], normals[ground], rng) if ground.sum() else None
     plane_n = plane_d = None
@@ -417,7 +438,7 @@ def measure(points: np.ndarray, normals: np.ndarray, valid: np.ndarray, masks, r
 
 
 def route_b(s: dict, draw: dict, points: np.ndarray, valid: np.ndarray, masks, fy: float,
-            second=None) -> None:
+            second=None, rgb: np.ndarray | None = None) -> None:
     """Routes B/V, geometry part: every object that can be a reference and stands in
     water -> its visible height (mask top to its own waterline). No size is assumed
     here; the size comes later from the table (B) or the VLM (V).
@@ -425,6 +446,11 @@ def route_b(s: dict, draw: dict, points: np.ndarray, valid: np.ndarray, masks, f
     dist_m_u / cm_per_px_u / visible_cm_u (routes BU / VU)."""
     h = masks.water.shape[0]
     kept, objs = [], []
+    lab = None
+    if rgb is not None:
+        import cv2
+        lab = cv2.cvtColor(rgb.astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
+    draw.setdefault("obj_edge", np.zeros(masks.water.shape, bool))
     for phrase, score, m in sorted(masks.instances, key=lambda x: -x[1]):
         if phrase not in REF_PHRASES:
             continue
@@ -434,7 +460,7 @@ def route_b(s: dict, draw: dict, points: np.ndarray, valid: np.ndarray, masks, f
         # per mask column: its bottom row b, and the first water row w within SEAM_PX below;
         # the waterline is taken mid-seam, (b + w) / 2, and the seam width is kept as uncertainty
         ys, xs = np.nonzero(m)
-        lines, seams, wet = [], [], np.zeros_like(m)
+        lines, seams, wet, cols = [], [], np.zeros_like(m), []
         for x in np.unique(xs):
             b = int(ys[xs == x].max())
             w = np.nonzero(masks.water[b + 1:min(h, b + 1 + SEAM_PX), x])[0]
@@ -442,6 +468,7 @@ def route_b(s: dict, draw: dict, points: np.ndarray, valid: np.ndarray, masks, f
                 lines.append(b + (w[0] + 1) / 2)
                 seams.append(int(w[0]))
                 wet[b, x] = True
+                cols.append((int(x), b, int(w[0])))
         if len(lines) < MIN_OBJ_WATER_PX:
             continue
         if any((m & k).sum() / (m | k).sum() > DEDUP_IOU for k in kept):
@@ -466,6 +493,14 @@ def route_b(s: dict, draw: dict, points: np.ndarray, valid: np.ndarray, masks, f
                 z2 = float(np.median(p2[m2][:, 2]))
                 objs[-1].update(dist_m_u=round(z2, 2), cm_per_px_u=round(z2 / fy2 * 100, 2),
                                 visible_cm_u=round((line - top + 1) * z2 / fy2 * 100, 1))
+        if lab is not None:
+            e = edge_waterline(lab, cols)
+            for x, y in e.pop("_pts", []):
+                draw["obj_edge"][min(h - 1, int(y)), x] = True
+            vis_e = e["line_edge_px"] - top + 1
+            objs[-1].update(e, visible_px_edge=round(vis_e, 1), visible_cm_edge=round(vis_e * cm_px, 1))
+            if "visible_cm_u" in objs[-1]:
+                objs[-1]["visible_cm_u_edge"] = round(vis_e * objs[-1]["cm_per_px_u"], 1)
         if phrase in ("tire", "wheel"):                   # per-row mask width, top to waterline
             objs[-1]["widths"] = [int(m[y].sum()) for y in range(top, int(line))]
         draw["obj_line"] |= wet
@@ -476,6 +511,47 @@ def route_b(s: dict, draw: dict, points: np.ndarray, valid: np.ndarray, masks, f
     s["objects_b"] = objs
     s["stop_signs"] = stop_signs(masks)
     s["rulers"] = frame_rulers(masks, points, valid)
+
+
+def edge_waterline(lab: np.ndarray, cols: list[tuple[int, int, int]]) -> dict:
+    """The waterline from the image: cols = [(x, mask bottom row, first water row offset)].
+    -> {line_edge_px, edge_ok, edge_cols, edge_fallback_cols, edge_slope, _pts}; when too few
+    columns show a clear edge, edge_ok False and line_edge_px = the mid-seam line."""
+    h, w, _ = lab.shape
+    xs, ys, fall = [], [], 0
+    for x, b, wf in cols:
+        y0, y1 = max(0, b - EDGE_ABOVE_PX), min(h - 1, b + 1 + wf + EDGE_BELOW_PX)
+        strip = lab[y0:y1 + 1, max(0, x - 1):min(w, x + 2)].mean(1)
+        d = np.linalg.norm(np.diff(strip, axis=0), axis=1)      # d[i]: rows y0+i -> y0+i+1
+        if not len(d) or d.max() < EDGE_MIN_LAB:
+            fall += 1
+            continue
+        thr = max(EDGE_MIN_LAB, EDGE_STRONG * float(d.max()))
+        i = next(i for i in range(len(d)) if d[i] >= thr and (i == 0 or d[i] >= d[i - 1])
+                 and (i == len(d) - 1 or d[i] >= d[i + 1]))
+        xs.append(x)
+        ys.append(y0 + i + 0.5)                                  # the boundary between the two rows
+    mid = float(np.median([b + (wf + 1) / 2 for _, b, wf in cols]))
+    out = {"line_edge_px": round(mid, 1), "edge_ok": False, "edge_cols": 0, "edge_fallback_cols": fall}
+    if len(xs) < MIN_OBJ_WATER_PX:
+        return out
+    xs, ys = np.array(xs, float), np.array(ys)
+    keep = np.ones(len(xs), bool)
+    for _ in range(2):
+        if len(np.unique(xs[keep])) < 2:
+            break
+        k, c = np.polyfit(xs[keep], ys[keep], 1)
+        keep = np.abs(ys - (k * xs + c)) <= EDGE_FIT_PX
+        if keep.sum() < MIN_OBJ_WATER_PX:
+            return out
+    k = np.polyfit(xs[keep], ys[keep], 1)[0] if len(np.unique(xs[keep])) >= 2 else 0.0
+    edge_at = dict(zip(xs[keep].astype(int).tolist(), ys[keep].tolist()))
+    # per column: the image edge where it is clear and on the line, else the mid-seam row;
+    # the same columns and the same median as the mid-seam line, so the two differ only locally
+    line = float(np.median([edge_at.get(x, b + (wf + 1) / 2) for x, b, wf in cols]))
+    out.update(line_edge_px=round(line, 1), edge_ok=True, edge_cols=int(keep.sum()), edge_slope=round(float(k), 3),
+               _pts=list(edge_at.items()))
+    return out
 
 
 def frame_rulers(masks, points: np.ndarray, valid: np.ndarray) -> list[dict]:
@@ -784,6 +860,9 @@ def ref_objects(s: dict, route: str) -> list[dict]:
                      "method": None, "depth_cm": None, "why": why} for o in s.get("objects_b", [])]
     route = route[0]                              # BU / VU: the logic of B / V, the second depth; BS: B
     for o in s.get("objects_b", []):
+        if WATERLINE == "edge" and "line_edge_px" in o:
+            o = dict(o, line_px=o["line_edge_px"], visible_px=o["visible_px_edge"], visible_cm=o["visible_cm_edge"],
+                     **({"visible_cm_u": o["visible_cm_u_edge"]} if "visible_cm_u_edge" in o else {}))
         if fix is not None:
             o = dict(o, visible_cm=round(o["visible_cm"] * fix, 1), cm_per_px=round(o["cm_per_px"] * fix, 3),
                      dist_m=round(o["dist_m"] * fix, 2))
@@ -1017,6 +1096,8 @@ def overlay(rgb: np.ndarray, masks, draw: dict, s: dict, scale: int = 2) -> np.n
     img[draw["shore"]] = (255, 235, 0)
     img[draw["contact"]] = (255, 0, 0)
     img[draw["obj_line"]] = (255, 0, 255)
+    if "obj_edge" in draw:
+        img[draw["obj_edge"]] = (0, 255, 255)
     img = cv2.resize(img.clip(0, 255).astype(np.uint8), None, fx=scale, fy=scale,
                      interpolation=cv2.INTER_NEAREST)
     why_a = abstain_reason(s, "A")
@@ -1176,7 +1257,7 @@ def run(args) -> None:
                     fy = float(out["intrinsics"][1, 1]) * rgb.shape[0]   # normalised -> pixels
                     p2, _, v2, _, fy2 = depth2(rgb)
                     v2 = v2 & (np.linalg.norm(p2, axis=-1) < MAX_RANGE_M)
-                    stats, draw = measure(points, normals, valid, masks, rng, fy, (p2, v2, fy2))
+                    stats, draw = measure(points, normals, valid, masks, rng, fy, (p2, v2, fy2), rgb)
                     stats["fy_px"] = round(fy, 1)
                     stats["fy_px_u"] = round(fy2, 1)
                     stats["labels"] = masks.labels
@@ -1303,6 +1384,7 @@ def summary(scene: str = "real") -> dict:
         "vlm_size_check": vlm_size_check(),
         "ruler_check": ruler_check(shots, frames),
         "scale_check": scale_check(shots, frames),
+        "waterline_check": waterline_check(shots, frames),
         "contact_minus_shore_level_cm_median": med(gaps),
         "seconds_per_frame_median": med(secs),
         "per_shot": per_shot,
@@ -1315,6 +1397,39 @@ def summary(scene: str = "real") -> dict:
         os.fsync(fh.fileno())
     os.replace(tmp, OUT_DIR / name)
     return res
+
+
+def waterline_check(shots: list[dict], frames: dict) -> dict:
+    """The two waterlines side by side (stored per object, whatever WATERLINE is): how far the
+    image edge sits from the mid-seam line, how often it stays inside the seam, and, for the
+    waterline the routes read now, how much objects in one frame disagree (range of their depths,
+    frames with >= 2 answered objects; the same water, so smaller = more consistent)."""
+    shift, inside, ok, n = [], 0, 0, 0
+    rng = {r: [] for r in ("B", "V", "BU", "VU")}
+    for shot in shots:
+        for j in range(FRAMES_PER_SHOT):
+            r = frames.get((shot["id"], j))
+            if not r or "objects_b" not in r:
+                continue
+            for o in r["objects_b"]:
+                if "line_edge_px" not in o:
+                    continue
+                n += 1
+                if o.get("edge_ok"):
+                    ok += 1
+                    d = o["line_edge_px"] - o["line_px"]
+                    shift.append(d)
+                    inside += abs(d) <= o["seam_px"] / 2 + 0.5
+            for route in rng:
+                dd = [x["depth_cm"] for x in ref_objects(r, route) if x["depth_cm"] is not None]
+                if len(dd) >= 2:
+                    rng[route].append(max(dd) - min(dd))
+    q = lambda x: np.percentile(x, [10, 25, 50, 75, 90]).round(1).tolist() if x else None  # noqa: E731
+    return {"waterline_read": WATERLINE, "objects": n, "edge_found": ok,
+            "edge_minus_mid_px_q10_25_50_75_90": q(shift),
+            "edge_inside_seam": int(inside),
+            "object_depth_range_cm": {r: {"frames": len(v), "median": round(float(np.median(v)), 1) if v else None}
+                                      for r, v in rng.items()}}
 
 
 def scale_check(shots: list[dict], frames: dict) -> dict:

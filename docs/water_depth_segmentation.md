@@ -855,6 +855,40 @@ split-screen frame (x0.83 / 1.21), and `czg2Znr0H1s` f1 at 16 vs 29 m (x0.50 /
 x1.99; the far "US plate" is a blurry car, likely not a plate). BS answers 7
 frames / 5 shots; B - BS on 4 shared frames: median +8 cm.
 
+### Waterline from the image, not mid-seam (2026-12-02)
+
+SAM 3 leaves a 3-6 px seam between an object's mask and the water; the line
+was put mid-seam, a guess. Now, per seam column (`edge_waterline`): the colour
+change (CIE Lab, delta E, averaged over 3 columns) between each pair of rows,
+from 3 px above the mask's bottom to 2 px below the first water row; the
+column's waterline is the FIRST local peak from the top at >= half the
+column's strongest change and >= 8 (calm water mirrors the object, so the
+strongest edge can be the reflection's). A straight line is fitted over the
+clear columns and columns > 2 px off it dropped. The object's line = median
+over all its seam columns of the edge row (clear columns) or the mid-seam row
+(the rest), so the two lines differ only where the image shows an edge. Fewer
+than 3 clear columns -> mid-seam. Both lines are stored (`line_px`,
+`line_edge_px`, `visible_*_edge`); `GEO_WATERLINE=edge` makes every route read
+the image edge (`summary_edge.json`, `report_edge.html`); default stays
+mid-seam. Overlays draw the edge points cyan.
+
+(A first version read the fitted line at the clear columns' median x, not
+over the same columns as mid-seam: on wide, tilted objects that moved the line
+by ~30 px. Fixed before any result was used.)
+
+Pilot (`geo:692ccc73`, 285 objects): a clear edge on **164 (58%)**; murky
+water the colour of the object gives none. Edge - mid-seam, px, 10/25/50/75/90th:
+-2.5 / -1.5 / -0.5 / 0 / 0 -- the edge is at or just above the mid-seam line
+(nearer the mask's bottom), and inside the seam for 138 of 164. In cm: median
+|change| of the visible height 0.7 cm, 90th 4 cm, max 18; 10 objects move
+>= 5 cm. Looked at (crop sheets): on clear cases -- a black bollard, a red
+hydrant, a grey car -- the edge sits on the visible object / water boundary
+and mid-seam 1-3 px into the water. Consistency barely moves: objects in one
+frame, median range of their depths, B 23.2 -> 24.9 cm, V 51.5 -> 51.5, BU
+25.6 -> 25.6, VU 48.9 -> 45.2; objects_disagree B 9 -> 9, V 15 -> 16. So the
+seam is not what makes objects disagree; the sizes and MoGe's scale are bigger
+errors. Both reports are built; the 400-shot test set will say more.
+
 ## Dry-scene calibration (2026-11-03)
 
 Question: can SAM 3 + MoGe-2 measure objects of known size correctly? Tested

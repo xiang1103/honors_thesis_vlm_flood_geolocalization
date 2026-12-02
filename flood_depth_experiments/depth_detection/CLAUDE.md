@@ -30,6 +30,9 @@ overriding another:
   measured by any licence plate / stop sign in the frame (true size / MoGe's size at the
   part; `frame_rulers`, `scale_fix`). `scale_check` in the summary = the two-ruler test (one
   ruler's fix predicts the other's size). Doc, "Route BS".
+- **Waterline**: both stored per object -- mid-seam (`line_px`) and the image edge in the seam
+  (`line_edge_px`, `edge_waterline`); `GEO_WATERLINE=edge` makes every route read the edge
+  (`summary_edge.json`, `report_edge.html`); default mid-seam. Doc, "Waterline from the image".
 - **Shot sets**: `GEO_SET=testset` runs every step below on the 400-shot test-set shortlist
   (`geometry_testset/`); default `pilot` (`geometry/`). Native frames: `native_frames.py`
   with the same variable.
@@ -68,7 +71,7 @@ summaries are in their own subfolders / `summary_<name>.json` -- keep them.
 ## Ids and resume
 
 - Geometry rows are keyed by `config_id()` (hash of every geometry setting and
-  `segmenter_id()`); current native `geo:efa59b30` (+ frame rulers with MoGe distance for route BS, 2026-12-02; before: `geo:c7915b31` + licence-plate and stop-sign parts for route R, `geo:886213d9`, `geo:b50935f3` + UniDepth v2, `geo:c7fd7194`, scan `geo:97b6f4e6`). Changing anything there is a new
+  `segmenter_id()`); current native `geo:692ccc73` (+ image-edge waterline, 2026-12-02; before: `geo:efa59b30` + frame rulers with MoGe distance for route BS, `geo:c7915b31` + licence-plate and stop-sign parts for route R, `geo:886213d9`, `geo:b50935f3` + UniDepth v2, `geo:c7fd7194`, scan `geo:97b6f4e6`). Changing anything there is a new
   config: a full rerun, old rows kept. Readers use the current config only.
 - Object labels are keyed `(id, frame, k, config, prompt_id)`. `k` is the
   object's index in that config's `objects_b`, so labels are only valid for

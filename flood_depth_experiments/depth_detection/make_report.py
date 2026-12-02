@@ -21,7 +21,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from geometry_depth import (SHOT_SET, FRAME_SOURCE, img_dir, out_name, FRAMES_PER_SHOT, MAX_REF_SPREAD_CM, OUT_DIR, REF_ENTRIES, REF_TABLE,  # noqa: E402
+from geometry_depth import (SHOT_SET, WATERLINE, FRAME_SOURCE, img_dir, out_name, FRAMES_PER_SHOT, MAX_REF_SPREAD_CM, OUT_DIR, REF_ENTRIES, REF_TABLE,  # noqa: E402
                             abstain_reason, choose_shots, config_id, depth_answer, object_labels,
                             read_frames, read_vlm, ref_objects, ref_usable, vlm_size, bv_frame, scale_fix, scale_rulers)
 from scene_filter import SKIP, read_scenes  # noqa: E402
@@ -258,6 +258,11 @@ def main() -> int:
             if FRAME_SOURCE == "scan" else
             "<p><b>Frames: native resolution</b> (re-extracted from the video, up to 720p). The 320-px scan "
             "frames: <a href='report_scan.html'>report_scan.html</a></p>"),
+           ("<p><b>Waterline: mid-seam</b> (halfway between SAM 3's object mask and the water). The same with the "
+            "waterline found in the image (sharpest colour change in the seam): <a href='report_edge.html'>report_edge.html</a></p>"
+            if WATERLINE == "mid" else
+            "<p><b>Waterline: image edge</b> (sharpest colour change in the seam; mid-seam where no clear edge). "
+            "Mid-seam: <a href='report.html'>report.html</a></p>"),
            f"<p class='muted'>{WHICH_SHOTS}, 3 frames each; MoGe-2 for 3D, SAM 3 for masks. "
            "No answer is checked against ground truth -- they are shown side by side for people to judge. "
            "Design: docs/water_depth_segmentation.md.</p>"
@@ -290,6 +295,14 @@ def main() -> int:
         out.append(f"<p class='muted'>Route R: {rc.get('objects_with_ruler')} objects measured with a ruler "
                    f"({', '.join(f'{k} {v}' for k, v in (rc.get('rulers') or {}).items())}). MoGe's cm per pixel ÷ "
                    f"the ruler's, quartiles {rc.get('moge_over_ruler_scale_q25_50_75')} (1 = the same scale).</p>")
+    wc = summ.get("waterline_check") or {}
+    if wc:
+        rg = wc.get("object_depth_range_cm") or {}
+        out.append(f"<p class='muted'>Waterline: a clear image edge on {wc.get('edge_found')} of {wc.get('objects')} objects; "
+                   f"edge − mid-seam, px, 10/25/50/75/90th {wc.get('edge_minus_mid_px_q10_25_50_75_90')} (negative = higher); "
+                   f"{wc.get('edge_inside_seam')} inside the seam. Objects in one frame (same water), range of their depths, "
+                   f"median: " + ", ".join(f"{k} {v['median']} cm ({v['frames']} frames)" for k, v in rg.items())
+                   + f" -- with the {wc.get('waterline_read')} waterline.</p>")
     sc = summ.get("scale_check") or {}
     if sc:
         out.append(f"<p class='muted'>Route BS: {sc.get('frames_with_ruler')} frames have a usable ruler "
