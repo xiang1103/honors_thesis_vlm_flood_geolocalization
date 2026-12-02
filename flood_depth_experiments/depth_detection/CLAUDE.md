@@ -26,6 +26,13 @@ overriding another:
   angle. Stop signs measure their own post (face 76.2 cm tall, bottom 213 cm above the road;
   `stop_signs`, `stop_sign_rows`): 0 answers on the pilot -- posts stand at the water's edge,
   SAM 3 misses some posts. People not measured. 6 frames / 4 shots (doc, "Route R").
+- **BS (single scale fix)**: B with MoGe's distances multiplied by one factor per frame,
+  measured by any licence plate / stop sign in the frame (true size / MoGe's size at the
+  part; `frame_rulers`, `scale_fix`). `scale_check` in the summary = the two-ruler test (one
+  ruler's fix predicts the other's size). Doc, "Route BS".
+- **Shot sets**: `GEO_SET=testset` runs every step below on the 400-shot test-set shortlist
+  (`geometry_testset/`); default `pilot` (`geometry/`). Native frames: `native_frames.py`
+  with the same variable.
 - Per object `method`: `top` (size - visible), `pose` (people: ViTPose keypoints
   -> share of stature under water x stature; B uses people only this way),
   `hub` (tyre with its top hidden: diameter / 2 - hub row to waterline).
@@ -61,7 +68,7 @@ summaries are in their own subfolders / `summary_<name>.json` -- keep them.
 ## Ids and resume
 
 - Geometry rows are keyed by `config_id()` (hash of every geometry setting and
-  `segmenter_id()`); current native `geo:c7915b31` (+ licence-plate and stop-sign parts for route R, 2026-12-02; before: `geo:886213d9`, `geo:b50935f3` + UniDepth v2, `geo:c7fd7194`, scan `geo:97b6f4e6`). Changing anything there is a new
+  `segmenter_id()`); current native `geo:efa59b30` (+ frame rulers with MoGe distance for route BS, 2026-12-02; before: `geo:c7915b31` + licence-plate and stop-sign parts for route R, `geo:886213d9`, `geo:b50935f3` + UniDepth v2, `geo:c7fd7194`, scan `geo:97b6f4e6`). Changing anything there is a new
   config: a full rerun, old rows kept. Readers use the current config only.
 - Object labels are keyed `(id, frame, k, config, prompt_id)`. `k` is the
   object's index in that config's `objects_b`, so labels are only valid for

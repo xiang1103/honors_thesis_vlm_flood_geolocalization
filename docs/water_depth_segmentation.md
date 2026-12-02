@@ -814,6 +814,47 @@ sign is mounted higher, or the post stands above road level). So the
 7-ft rule is a minimum, not a value, and posts are rarely IN the water.
 R overall: 6 frames / 4 shots (plates; 1 stop sign got a scale but no depth).
 
+### Route BS: one scale fix per frame, and the two-ruler test (2026-12-02)
+
+Owner's question: why not use a stop sign (or plate) of known size to fix the
+pixel-to-cm ratio for everything? A ruler's own cm per px only holds at its own
+distance, so it cannot be lent to an object elsewhere in the frame. What CAN
+be lent is MoGe's overall scale: MoGe gets the frame's shape (which things are
+nearer, by what ratio) mostly from texture and perspective, but its absolute
+size is a guess, and a wrong guess scales every distance by the same factor.
+A ruler measures that factor:
+
+    fix = true size / (ruler px x MoGe's distance AT the ruler / focal)
+
+and route **BS** is route B with every object's visible height (and cm per
+px, distance) multiplied by the frame's fix (median over its rulers). Sizes
+are still B's table entries; people by pose are unchanged (no scale).
+
+- Rulers: every licence plate (width; US 30.5 / EU 52 cm by shape; SAM 3 score
+  >= 0.6) and stop sign (face height 76.2 cm; score >= 0.8, shape check) in
+  the frame, on an object in water or not, not cut off, >= 15 px
+  (`SCALE_MIN_PX`). Stored at GPU time with MoGe's median z over the part's own
+  pixels (`frame_rulers`, `s["rulers"]`; config adds "frame-rulers").
+- It assumes MoGe's error is the same at every object. **Two-ruler test**
+  (`scale_check`): in a frame with two rulers, ruler a's fix applied to ruler b
+  predicts b's size; predicted / true = fix_a / fix_b. 1 = the error is shared
+  and the fix carries over; far from 1 = MoGe's shape differs between them.
+- `GEO_SET=testset` runs every step on the 400-shot depth test-set shortlist
+  (`flood_depth/depth_test_shortlist.py`) in `geometry_testset/`; default
+  `pilot` = `geometry/`.
+
+Pilot (`geo:efa59b30`, 46 shots): 16 frames have a ruler (plates 12, stop
+signs 7 -- frame-wide, so plates on cars not in water and stop signs without a
+post now count). Fix per frame: 10/25/50/75/90th = 0.77 / 0.92 / 1.02 / 1.11 /
+3.14; 5 frames outside x0.8-1.25. The large ones: `by1rbFm-w1g` (vertical
+360 x 640 phone video, x4.8-5.5: MoGe puts cars 5 m away, the plates say
+~24 m) and `QBIdCeHrNDE` (x6.5 -- a split-screen studio shot the scene filter
+missed; its "plates" are red blobs). Two-ruler pairs: 3 frames, 6 ordered
+pairs; two at the same distance (by1rbFm, 5.0 / 5.1 m: x0.88 / x1.14), the
+split-screen frame (x0.83 / 1.21), and `czg2Znr0H1s` f1 at 16 vs 29 m (x0.50 /
+x1.99; the far "US plate" is a blurry car, likely not a plate). BS answers 7
+frames / 5 shots; B - BS on 4 shared frames: median +8 cm.
+
 ## Dry-scene calibration (2026-11-03)
 
 Question: can SAM 3 + MoGe-2 measure objects of known size correctly? Tested

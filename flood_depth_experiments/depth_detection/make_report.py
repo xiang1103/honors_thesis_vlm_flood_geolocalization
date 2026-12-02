@@ -21,9 +21,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from geometry_depth import (FRAME_SOURCE, img_dir, out_name, FRAMES_PER_SHOT, MAX_REF_SPREAD_CM, OUT_DIR, REF_ENTRIES, REF_TABLE,  # noqa: E402
+from geometry_depth import (SHOT_SET, FRAME_SOURCE, img_dir, out_name, FRAMES_PER_SHOT, MAX_REF_SPREAD_CM, OUT_DIR, REF_ENTRIES, REF_TABLE,  # noqa: E402
                             abstain_reason, choose_shots, config_id, depth_answer, object_labels,
-                            read_frames, read_vlm, ref_objects, ref_usable, vlm_size, bv_frame)
+                            read_frames, read_vlm, ref_objects, ref_usable, vlm_size, bv_frame, scale_fix, scale_rulers)
 from scene_filter import SKIP, read_scenes  # noqa: E402
 
 ROUTES = [("A", "water level − dry-ground plane"),
@@ -31,7 +31,8 @@ ROUTES = [("A", "water level − dry-ground plane"),
           ("V", "VLM's size − visible height"),
           ("BU", "route B, UniDepth v2 distances"),
           ("VU", "route V, UniDepth v2 distances"),
-          ("R", "scale from a licence plate on the vehicle, or a stop sign on its post")]
+          ("R", "scale from a licence plate on the vehicle, or a stop sign on its post"),
+          ("BS", "route B, MoGe's scale fixed by a plate / stop sign anywhere in the frame")]
 #: full_5cm's shot-level conditions (C1 is per frame, shown in the frame columns)
 VLM_SHOT_CONDITIONS = [("C2", "3 frames together"), ("C3", "+ uploader text"),
                        ("C4", "+ typical object heights"), ("C5", "+ detector boxes"),
@@ -39,6 +40,10 @@ VLM_SHOT_CONDITIONS = [("C2", "3 frames together"), ("C3", "+ uploader text"),
 #: The VLM's direct depth answers (C1-C6, C2n) are hidden from the page (owner, 2026-11-19:
 #: the focus is the route methods); True shows them again. Route V's VLM object sizes stay.
 SHOW_VLM_DEPTH = False
+TITLE = {"pilot": "Geometry depth pilot", "testset": "Geometry depth, test-set shortlist"}[SHOT_SET]
+WHICH_SHOTS = {"pilot": "50 random flood shots",
+               "testset": "The 400-shot depth test-set shortlist (flood_depth/depth_test_shortlist.py: readable, "
+                          "HD, sharp, one per video, spread over depths)"}[SHOT_SET]
 #: C6 / C2n (flood_depth/run_video.py): answers per shot + the comparison
 VIDEO_DIR = OUT_DIR.parent / "video_c6"
 
@@ -77,7 +82,7 @@ const boxes = document.querySelectorAll('nav input');
 for (const box of boxes) box.addEventListener('change', () => {
   const on = {}; boxes.forEach(b => on[b.value] = b.checked);
   document.querySelectorAll('.shot').forEach(s => {
-    const hide = (on.A && !s.dataset.a) || (on.B && !s.dataset.b) || (on.V && !s.dataset.v) || (on.BU && !s.dataset.bu) || (on.VU && !s.dataset.vu) || (on.R && !s.dataset.r)
+    const hide = (on.A && !s.dataset.a) || (on.B && !s.dataset.b) || (on.V && !s.dataset.v) || (on.BU && !s.dataset.bu) || (on.VU && !s.dataset.vu) || (on.R && !s.dataset.r) || (on.BS && !s.dataset.bs)
       || (on.real && s.dataset.skip);
     s.style.display = hide ? 'none' : '';
   });
@@ -88,6 +93,7 @@ for (const box of boxes) box.addEventListener('change', () => {
 #: abstain codes -> plain words (frame level and object level)
 REASONS = {
     "no_second_depth": "no UniDepth depth on this object",
+    "no_scale_ruler": "no usable licence plate / stop sign in the frame to fix MoGe's scale",
     "person_no_ruler": "person: route R does not measure people (pose in B needs no scale)",
     "no_ruler": "no licence plate found on it",
     "tyre_not_ruler": "tyre: route R uses licence plates only",
@@ -178,7 +184,13 @@ def objects_table(sid: str, frames: dict) -> str:
         bu = {o["k"]: o for o in ref_objects(r, "BU")}
         vu = {o["k"]: o for o in ref_objects(r, "VU")}
         rr = {o["k"]: o for o in ref_objects(r, "R")}
-        drop = {x: set(bv_frame(r, x)["dropped"]) for x in ("B", "V", "BU", "VU", "R")}
+        bs = {o["k"]: o for o in ref_objects(r, "BS")}
+        drop = {x: set(bv_frame(r, x)["dropped"]) for x in ("B", "V", "BU", "VU", "R", "BS")}
+        fix, _ = scale_fix(r)
+        if fix is not None:
+            rows.append(f"<tr><td>{j + 1}</td><td colspan='15' class='muted'>route BS: MoGe's distances × {fix:.2f}, from "
+                        + ", ".join(f"{x['kind']} {x['px']} px at {x['dist_m']:.1f} m (MoGe {x['moge_cm']:g} cm → ×{x['fix']:.2f})"
+                                    for x in scale_rulers(r)) + "</td></tr>")
         vid, num = sid.split(":")
 
         def dcell(x, route, drop=drop):
@@ -210,18 +222,19 @@ def objects_table(sid: str, frames: dict) -> str:
                 + (f"<td class='num'>{o['visible_cm_u']:g} <span class='muted'>({o['dist_m_u']:g} m)</span></td>"
                    if "visible_cm_u" in o else "<td class='num muted'>–</td>")
                 + f"<td class='num'>{dcell(bu[k], 'BU')}</td><td class='num'>{dcell(vu[k], 'VU')}</td>"
-                + f"<td class='num'>{dcell(rr[k], 'R')}</td></tr>")
+                + f"<td class='num'>{dcell(rr[k], 'R')}</td><td class='num'>{dcell(bs[k], 'BS')}</td></tr>")
         for x in (o for o in ref_objects(r, "R") if o["entry"] == "stop_sign"):
             rows.append(f"<tr><td>{j + 1}</td><td>{x['k']}</td><td></td><td>stop sign</td>"
                         "<td colspan='10' class='muted'>measures its own post (route R only)</td>"
-                        f"<td class='num'>{dcell(x, 'R')}</td></tr>")
+                        f"<td class='num'>{dcell(x, 'R')}</td><td></td></tr>")
     if not rows:
         return "<p class='muted'>No reference object standing in water in any frame.</p>"
-    return (f"<details><summary>Objects in water used by routes B / V / R ({len(rows)})</summary><table class='obj'><tr><th>frame</th><th>#</th><th>object</th><th>SAM 3 phrase</th>"
+    return (f"<details><summary>Objects in water used by routes B / V / R / BS ({len(rows)})</summary><table class='obj'><tr><th>frame</th><th>#</th><th>object</th><th>SAM 3 phrase</th>"
             "<th>VLM: what it is</th><th>top visible</th><th>table entry (VLM's pick) → size</th>"
             "<th class='num'>VLM size cm</th><th class='num'>visible cm</th><th class='num'>B depth cm</th>"
             "<th class='num'>V depth cm</th><th class='num'>visible cm, UniDepth</th>"
-            "<th class='num'>BU depth cm</th><th class='num'>VU depth cm</th><th class='num'>R depth cm</th></tr>" + "".join(rows) + "</table></details>")
+            "<th class='num'>BU depth cm</th><th class='num'>VU depth cm</th><th class='num'>R depth cm</th>"
+            "<th class='num'>BS depth cm</th></tr>" + "".join(rows) + "</table></details>")
 
 
 def main() -> int:
@@ -237,15 +250,15 @@ def main() -> int:
     sr = summ.get("routes", {})
 
     out = [f"<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' "
-           f"content='width=device-width,initial-scale=1'><title>Geometry depth pilot</title>"
+           f"content='width=device-width,initial-scale=1'><title>{TITLE}</title>"
            f"<style>{CSS}</style></head><body>",
-           "<h1>Geometry depth pilot</h1>",
+           f"<h1>{TITLE}</h1>",
            ("<p><b>Frames: 320-px scan frames.</b> The same shots at native resolution (the default): "
             "<a href='report.html'>report.html</a></p>"
             if FRAME_SOURCE == "scan" else
             "<p><b>Frames: native resolution</b> (re-extracted from the video, up to 720p). The 320-px scan "
             "frames: <a href='report_scan.html'>report_scan.html</a></p>"),
-           "<p class='muted'>50 random flood shots, 3 frames each; MoGe-2 for 3D, SAM 3 for masks. "
+           f"<p class='muted'>{WHICH_SHOTS}, 3 frames each; MoGe-2 for 3D, SAM 3 for masks. "
            "No answer is checked against ground truth -- they are shown side by side for people to judge. "
            "Design: docs/water_depth_segmentation.md.</p>"
            "<ul class='muted'><li><b>A</b> -- water level minus the dry-ground plane, where water touches objects.</li>"
@@ -277,6 +290,16 @@ def main() -> int:
         out.append(f"<p class='muted'>Route R: {rc.get('objects_with_ruler')} objects measured with a ruler "
                    f"({', '.join(f'{k} {v}' for k, v in (rc.get('rulers') or {}).items())}). MoGe's cm per pixel ÷ "
                    f"the ruler's, quartiles {rc.get('moge_over_ruler_scale_q25_50_75')} (1 = the same scale).</p>")
+    sc = summ.get("scale_check") or {}
+    if sc:
+        out.append(f"<p class='muted'>Route BS: {sc.get('frames_with_ruler')} frames have a usable ruler "
+                   f"({', '.join(f'{k} {v}' for k, v in (sc.get('rulers') or {}).items())}); MoGe's correction per frame, "
+                   f"10/25/50/75/90th percentiles {sc.get('frame_fix_q10_25_50_75_90')} (1 = MoGe's scale as is), "
+                   f"{sc.get('frames_fix_outside_0.8_1.25')} frames outside ×0.8–1.25. Two-ruler test: "
+                   f"{sc.get('frames_with_two_rulers')} frames with two rulers, {sc.get('ordered_pairs')} pairs; one ruler's "
+                   f"correction predicts the other's size at {sc.get('pair_predicted_over_true_q10_25_50_75_90')} × its "
+                   f"true size (10/25/50/75/90th); within 10%: {sc.get('pairs_within_10pct')}, within 25%: "
+                   f"{sc.get('pairs_within_25pct')}.</p>")
     diffs = summ.get("route_differences_cm", {})
     if diffs:
         out.append("<p class='muted'>Same frame answered by two routes: " + "; ".join(
@@ -337,6 +360,7 @@ def main() -> int:
                "<label><input type='checkbox' value='BU'> only shots route BU answers</label>"
                "<label><input type='checkbox' value='R'> only shots route R answers</label>"
                "<label><input type='checkbox' value='VU'> only shots route VU answers</label>"
+               "<label><input type='checkbox' value='BS'> only shots route BS answers</label>"
                "<label><input type='checkbox' value='real'> hide scene-filtered shots</label></nav>")
 
     def answered(sid: str, route: str) -> bool:

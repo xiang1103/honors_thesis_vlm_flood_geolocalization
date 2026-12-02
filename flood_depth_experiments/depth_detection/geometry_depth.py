@@ -102,7 +102,12 @@ REF_TABLE = json.loads(REF_TABLE_PATH.read_text(encoding="utf-8"))
 REF_ENTRIES = {e["id"]: e for e in REF_TABLE["entries"]}
 REF_PHRASES = sorted({p for e in REF_TABLE["entries"] for p in e["phrases"]})
 
-OUT_DIR = DEPTH_DIR / "geometry"
+#: which shot set: "pilot" (the 50 random shots, geometry/) or "testset" (the 400-shot depth test-set
+#: shortlist, flood_depth/depth_test_shortlist.py, geometry_testset/); env GEO_SET, every script reads it
+SHOT_SETS = {"pilot": "geometry", "testset": "geometry_testset"}
+SHOT_SET = os.environ.get("GEO_SET", "pilot")
+OUT_DIR = DEPTH_DIR / SHOT_SETS[SHOT_SET]
+TESTSET_SHORTLIST = DEPTH_DIR / "depth_test" / "shortlist.json"
 VLM_DIR = DEPTH_DIR / "full_5cm"
 MOGE_ID = "Ruicheng/moge-2-vitl-normal"
 #: Second depth model for routes B/V (owner, 2026-11-18: "use both"). Same masks, same
@@ -137,8 +142,18 @@ DEDUP_IOU = 0.6                       # two phrases' masks overlapping more = on
 MAX_VLM_SIZE_CM = 1000.0              # route V: a VLM size above this (or <= 0) is not an answer
 MAX_REF_SPREAD_CM = 25.0              # routes B/V: objects kept within +-half of this of the median;
                                       # the rest are dropped as outliers if a majority is kept
-ROUTES = ("A", "B", "V", "BU", "VU", "R")  # A plane, B table sizes, V VLM sizes; BU / VU = B / V on UniDepth v2;
-                                      # R = B with the scale from a plate / tyre on the object (below)
+ROUTES = ("A", "B", "V", "BU", "VU", "R", "BS")  # A plane, B table sizes, V VLM sizes; BU / VU = B / V on
+                                      # UniDepth v2; R = B with the scale from a plate on the object (below);
+                                      # BS = B with MoGe's scale fixed by a plate / stop sign anywhere in the frame
+# Route BS, the single scale fix (2026-12-02): MoGe's distances can all be off by one factor
+# (the pilot's plates: x0.95 to x5.5). A licence plate or stop sign of known size ANYWHERE in the
+# frame measures that factor -- true size / (its px x MoGe's distance AT the part / focal) -- and
+# every object's visible height is multiplied by it; the object's size is still B's table entry.
+# It assumes MoGe's error is the same at every object ("shape" right); `scale_check` tests that
+# on frames with two rulers (one predicts the other's size). Rulers are stored per frame at GPU
+# time (`frame_rulers`, with MoGe's distance at the part); the checks below are read-time.
+SCALE_MIN_PX = 15                     # plate width / stop-sign face height, px (1 px = <= 7%)
+SCALE_MIN_PLATE_SCORE = 0.6           # SAM 3 score for a plate to set a frame's scale
 # Route R (2026-12-02): "size - visible height" like B, but cm per pixel comes from a part of
 # the SAME object whose real size is fixed (a licence plate, a tyre), not from MoGe's distance /
 # focal. Part and object are at the same distance, so the depth model's scale error cancels.
@@ -214,7 +229,7 @@ def config_id(frames: str | None = None) -> str:
              SLOPE_MAX_DEG, RANSAC_ITERS, WATERLINE_PX, VERTICAL_MAX_COS,
              MAX_RANGE_M, "route-b-objects-seam", REF_PHRASES, MIN_OBJ_PX, MIN_OBJ_WATER_PX, SEAM_PX,
              MAX_OBJECTS, DEDUP_IOU, "pose+widths", POSE_ID, "depth2", DEPTH2_ID,
-             "parts", RULER_MIN_MASK_PX, RULER_STORE_BOX, "stop", STOP_POST_GAP_PX]
+             "parts", RULER_MIN_MASK_PX, RULER_STORE_BOX, "stop", STOP_POST_GAP_PX, "frame-rulers"]
     if frames != "scan":
         parts.append(f"frames:{frames}")
     return "geo:" + hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:8]
@@ -460,6 +475,31 @@ def route_b(s: dict, draw: dict, points: np.ndarray, valid: np.ndarray, masks, f
     attach_parts(objs, kept, masks)
     s["objects_b"] = objs
     s["stop_signs"] = stop_signs(masks)
+    s["rulers"] = frame_rulers(masks, points, valid)
+
+
+def frame_rulers(masks, points: np.ndarray, valid: np.ndarray) -> list[dict]:
+    """Route BS, geometry part: every licence plate and stop sign SAM 3 found in the frame, on an
+    object or not, with MoGe's distance (z) at the part's own pixels. Checks are read-time."""
+    h, w = masks.water.shape
+    out, seen = [], []
+    for ph, sc, m in sorted(masks.parts, key=lambda x: -x[1]):
+        kind = {"license plate": "plate", "stop sign": "stop_sign"}.get(ph)
+        if kind is None or m.sum() < RULER_MIN_MASK_PX:
+            continue
+        if any(kk == kind and (m & q).sum() / (m | q).sum() > DEDUP_IOU for kk, q in seen):
+            continue
+        seen.append((kind, m))
+        ys, xs = np.nonzero(m)
+        x0, x1, y0, y1 = int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max())
+        rec = {"kind": kind, "score": round(float(sc), 3), "box": [x0, y0, x1, y1],
+               "w_px": x1 - x0 + 1, "h_px": y1 - y0 + 1,
+               "edge": x0 == 0 or y0 == 0 or x1 == w - 1 or y1 == h - 1}
+        mv = m & valid
+        if mv.sum() >= 4:
+            rec["dist_m"] = round(float(np.median(points[mv][:, 2])), 3)
+        out.append(rec)
+    return out
 
 
 def stop_signs(masks) -> list[dict]:
@@ -736,8 +776,17 @@ def ref_objects(s: dict, route: str) -> list[dict]:
     'hub' (tyres with the top hidden: diameter / 2 - hub to waterline)."""
     out = []
     second = route.endswith("U")
-    route = route[0]                              # BU / VU: the logic of B / V, the second depth
+    fix = None
+    if route == "BS":
+        fix, why = scale_fix(s)
+        if fix is None:
+            return [{"k": o["k"], "phrase": o["phrase"], "visible_cm": None, "size_cm": None, "entry": None,
+                     "method": None, "depth_cm": None, "why": why} for o in s.get("objects_b", [])]
+    route = route[0]                              # BU / VU: the logic of B / V, the second depth; BS: B
     for o in s.get("objects_b", []):
+        if fix is not None:
+            o = dict(o, visible_cm=round(o["visible_cm"] * fix, 1), cm_per_px=round(o["cm_per_px"] * fix, 3),
+                     dist_m=round(o["dist_m"] * fix, 2))
         if second:
             if "visible_cm_u" not in o:
                 out.append({"k": o["k"], "phrase": o["phrase"], "visible_cm": None, "size_cm": None,
@@ -801,6 +850,43 @@ def ref_objects(s: dict, route: str) -> list[dict]:
     if route == "R":
         out += stop_sign_rows(s)
     return out
+
+
+def scale_rulers(s: dict) -> list[dict]:
+    """Route BS: the frame's usable rulers, each with its correction = true size / MoGe's size
+    (MoGe's size = px x distance at the part / focal). Plates: width, US or EU by shape; stop
+    signs: face height (turning shrinks the width)."""
+    out = []
+    fy = s.get("fy_px")
+    for r in s.get("rulers", []):
+        if r["edge"] or not r.get("dist_m") or not fy:
+            continue
+        if r["kind"] == "plate":
+            ratio = r["w_px"] / max(r["h_px"], 1)
+            kind = next((k for k, (_, (lo, hi)) in PLATES.items() if lo <= ratio < hi), None)
+            if kind is None or r["score"] < SCALE_MIN_PLATE_SCORE or r["w_px"] < SCALE_MIN_PX:
+                continue
+            true, px, name = PLATES[kind][0], r["w_px"], f"plate_{kind}"
+        else:
+            if r["score"] < STOP_MIN_SCORE or not STOP_SHAPE[0] <= r["w_px"] / r["h_px"] <= STOP_SHAPE[1] \
+                    or r["h_px"] < SCALE_MIN_PX:
+                continue
+            true, px, name = STOP_FACE_CM, r["h_px"], "stop_sign"
+        moge_cm = px * r["dist_m"] / fy * 100
+        out.append({"kind": name, "px": px, "dist_m": r["dist_m"], "moge_cm": round(moge_cm, 1),
+                    "fix": round(true / moge_cm, 3), "box": r["box"]})
+    return out
+
+
+def scale_fix(s: dict) -> tuple[float | None, str | None]:
+    """Route BS: (the frame's MoGe scale correction, None) = median over its usable rulers,
+    or (None, why)."""
+    if "rulers" not in s:
+        return None, "not_measured"
+    rs = scale_rulers(s)
+    if not rs:
+        return None, "no_scale_ruler"
+    return float(np.median([r["fix"] for r in rs])), None
 
 
 def ruler_depth(r: dict, o: dict, e: dict, lab: dict) -> None:
@@ -976,10 +1062,14 @@ def choose_shots(n: int, seed: int) -> list[dict]:
     path = OUT_DIR / "shots.jsonl"
     if path.exists():
         return [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
-    items, _ = eligible(read_ledger(LEDGER_DIR), FRAMES_DIR)
-    chosen = select(items, n, per_video=1, seed=seed)
-    rows = [{"id": it["item_id"], "video_id": it["video_id"], "shot": it["shot"],
-             "frames": [f["path"] for f in it["frames"]]} for it in chosen]
+    if SHOT_SET == "testset":
+        rows = [{"id": x["shot_id"], "video_id": x["video_id"], "shot": x["shot"], "frames": x["frames"]}
+                for x in json.loads(TESTSET_SHORTLIST.read_text(encoding="utf-8"))["shots"]]
+    else:
+        items, _ = eligible(read_ledger(LEDGER_DIR), FRAMES_DIR)
+        chosen = select(items, n, per_video=1, seed=seed)
+        rows = [{"id": it["item_id"], "video_id": it["video_id"], "shot": it["shot"],
+                 "frames": [f["path"] for f in it["frames"]]} for it in chosen]
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".jsonl.tmp")
     with tmp.open("w", encoding="utf-8") as fh:
@@ -1142,7 +1232,7 @@ def summary(scene: str = "real") -> dict:
 
     per_shot, secs, gaps = [], [], []
     pairs = {("A", "B"): [], ("A", "V"): [], ("B", "V"): [], ("B", "BU"): [], ("V", "VU"): [],
-             ("BU", "VU"): [], ("B", "R"): [], ("V", "R"): []}
+             ("BU", "VU"): [], ("B", "R"): [], ("V", "R"): [], ("B", "BS"): [], ("R", "BS"): []}
     routes = {r: {"reasons": Counter(), "spread": [], "c1_same": [], "vs_c4": [], "vs_c5": [], "shots": 0}
               for r in ROUTES}
     c1_spread_all = []
@@ -1212,6 +1302,7 @@ def summary(scene: str = "real") -> dict:
                                  for (x, y), l in pairs.items()},
         "vlm_size_check": vlm_size_check(),
         "ruler_check": ruler_check(shots, frames),
+        "scale_check": scale_check(shots, frames),
         "contact_minus_shore_level_cm_median": med(gaps),
         "seconds_per_frame_median": med(secs),
         "per_shot": per_shot,
@@ -1224,6 +1315,43 @@ def summary(scene: str = "real") -> dict:
         os.fsync(fh.fileno())
     os.replace(tmp, OUT_DIR / name)
     return res
+
+
+def scale_check(shots: list[dict], frames: dict) -> dict:
+    """Route BS: how often a frame has a ruler, the corrections it gives, and the TWO-RULER TEST:
+    in frames with two rulers, the correction from ruler a applied to ruler b predicts b's size;
+    predicted / true = fix_a / fix_b (1 = MoGe's error is the same at both, the fix carries over)."""
+    fixes, kinds, pairs, n_frames, n_two = [], {}, [], 0, 0
+    for shot in shots:
+        for j in range(FRAMES_PER_SHOT):
+            r = frames.get((shot["id"], j))
+            if not r or "rulers" not in r:
+                continue
+            rs = scale_rulers(r)
+            if not rs:
+                continue
+            n_frames += 1
+            fixes.append(float(np.median([x["fix"] for x in rs])))
+            for x in rs:
+                kinds[x["kind"]] = kinds.get(x["kind"], 0) + 1
+            if len(rs) >= 2:
+                n_two += 1
+            for a in rs:
+                for b in rs:
+                    if a is not b:
+                        pairs.append({"id": shot["id"], "frame": j, "ruler": a["kind"], "target": b["kind"],
+                                      "ruler_dist_m": a["dist_m"], "target_dist_m": b["dist_m"],
+                                      "predicted_over_true": round(a["fix"] / b["fix"], 3)})
+    q = lambda x: np.percentile(x, [10, 25, 50, 75, 90]).round(2).tolist() if x else None  # noqa: E731
+    off = [abs(np.log(p["predicted_over_true"])) for p in pairs]
+    return {"frames_with_ruler": n_frames, "rulers": kinds,
+            "frame_fix_q10_25_50_75_90": q(fixes),
+            "frames_fix_outside_0.8_1.25": int(sum(not 0.8 <= f <= 1.25 for f in fixes)),
+            "frames_with_two_rulers": n_two, "ordered_pairs": len(pairs),
+            "pair_predicted_over_true_q10_25_50_75_90": q([p["predicted_over_true"] for p in pairs]),
+            "pairs_within_10pct": int(sum(o <= np.log(1.1) for o in off)),
+            "pairs_within_25pct": int(sum(o <= np.log(1.25) for o in off)),
+            "pairs": pairs}
 
 
 def ruler_check(shots: list[dict], frames: dict) -> dict:
