@@ -1,70 +1,70 @@
 {
-  "generated_at": "2026-11-08T08:56:50+00:00",
+  "generated_at": "2026-11-29T09:01:03+00:00",
   "source_file": "data/youtube_videos.json",
   "note": "One row per YouTube video; no video bytes are stored, only metadata and i.ytimg.com thumbnails. flood_text_score is the text signal only (the video is ABOUT a flood); flood_visual is the VLM over thumbnails (flooding is VISIBLE). in_ny / in_nyc are null when unknown, which is not the same as false.",
   "all": {
-    "videos": 20685,
-    "thumbnails": 82474,
-    "hours": 4545.1,
-    "earliest": "2006-08-25",
-    "latest": "2026-11-08"
+    "videos": 22515,
+    "thumbnails": 89775,
+    "hours": 5056.6,
+    "earliest": "2006-03-04",
+    "latest": "2026-11-29"
   },
   "available": {
-    "videos": 20515,
-    "thumbnails": 81797,
-    "hours": 4316.5,
-    "earliest": "2006-08-25",
-    "latest": "2026-11-08"
+    "videos": 22107,
+    "thumbnails": 88151,
+    "hours": 4607.0,
+    "earliest": "2006-03-04",
+    "latest": "2026-11-29"
   },
   "flood_text_score": {
-    "0.0-0.2": 10284,
-    "0.2-0.4": 1249,
-    "0.4-0.6": 3510,
-    "0.6-0.8": 3407,
-    "0.8-1.0": 2235
+    "0.0-0.2": 11408,
+    "0.2-0.4": 1368,
+    "0.4-0.6": 3700,
+    "0.6-0.8": 3633,
+    "0.8-1.0": 2406
   },
-  "flood_text_relevant": 9908,
+  "flood_text_relevant": 10558,
   "flood_text_threshold": 0.3,
   "flood_visual": {
-    "classified": 20685,
-    "flood_visible": 8563,
-    "no_flood_visible": 12102,
-    "undecidable": 20
+    "classified": 22515,
+    "flood_visible": 9248,
+    "no_flood_visible": 13246,
+    "undecidable": 21
   },
-  "ai_by_text": 254,
+  "ai_by_text": 300,
   "in_ny": {
-    "true": 13250,
-    "false": 3828,
-    "unknown": 3607
+    "true": 14479,
+    "false": 4142,
+    "unknown": 3894
   },
   "in_nyc": {
-    "true": 7120,
-    "false": 8235,
-    "unknown": 5330
+    "true": 7889,
+    "false": 8867,
+    "unknown": 5759
   },
-  "with_coordinates": 4226,
+  "with_coordinates": 4508,
   "thumbnails_without_digest": 0,
   "by_year": {
-    "2006": 2,
-    "2007": 18,
-    "2008": 33,
-    "2009": 89,
-    "2010": 83,
-    "2011": 803,
-    "2012": 844,
-    "2013": 173,
-    "2014": 286,
-    "2015": 247,
-    "2016": 238,
-    "2017": 457,
-    "2018": 465,
-    "2019": 478,
-    "2020": 473,
-    "2021": 1477,
-    "2022": 1227,
-    "2023": 3025,
-    "2024": 1790,
-    "2025": 2452,
-    "2026": 6025
+    "2006": 3,
+    "2007": 21,
+    "2008": 35,
+    "2009": 96,
+    "2010": 87,
+    "2011": 886,
+    "2012": 894,
+    "2013": 187,
+    "2014": 304,
+    "2015": 267,
+    "2016": 254,
+    "2017": 488,
+    "2018": 498,
+    "2019": 511,
+    "2020": 499,
+    "2021": 1570,
+    "2022": 1313,
+    "2023": 3204,
+    "2024": 1907,
+    "2025": 2642,
+    "2026": 6849
   }
 }
