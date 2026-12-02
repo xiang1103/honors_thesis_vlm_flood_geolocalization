@@ -31,6 +31,8 @@ at most 5 cm wide, or X -- under five input conditions:
 | `evaluate.py` | label-free scoring (+ labels if a `labels.jsonl` ever exists); `--scene real` skips scene-filtered shots |
 | `depth_review.py` | data behind the site's depth answers |
 | `splits.py` | train/val/test hook by VIDEO, unused |
+| `depth_readable.py` | TEST-SET pick (owner, 2026-12-02): VLM yes/no per direct-view flood shot, 3 frames -- could a person judge the depth against an everyday thing in the water? General wording on purpose (owner rejected a fixed object list as limiting). Labels in `depth_readable/` |
+| `depth_test_shortlist.py` | test-set shortlist: readable yes + YouTube HD + tile sharpness >= 500 (median of 4x4 tiles of the 320 px frames, worst frame; banners don't lift it), one shot per video, 400 spread over C2 depth bands -> `depth_test/shortlist.json`, then a human keep / reject pass |
 
 Outputs, `scrape_data/experiments/flood_depth/`:
 - `full_5cm/` -- **the current full run** (cm prompt): `answers_<i>of<n>.jsonl`,
