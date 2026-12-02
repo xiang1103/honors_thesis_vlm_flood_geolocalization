@@ -14,8 +14,11 @@ overriding another:
   (mask top to its own waterline, rows x MoGe distance / focal).
 - **V (VLM size)**: the same, with the VLM's own height estimate, asked
   separately and without the table.
-- B / V per frame = median over usable objects after dropping those > 12.5 cm from
-  the median (if a strict majority stays; else abstain `objects_disagree`).
+- B / BU / R / BS per frame: objects weighed by 1 / err^2 (err = half the table size range
+  + half the waterline seam, `err_cm`), weighted median as centre, outliers > 12.5 cm AND >
+  their own err from it, abstain `objects_disagree` if the kept hold <= half the weight;
+  answer = weighted mean +- 1/sqrt(sum w) (2026-12-02; `GEO_COMBINE=median` = the old plain
+  median). V / VU (VLM sizes, no range): plain median, same drop rule.
 - An object is "in water" if >= 3 of its mask columns have water within `SEAM_PX`
   (6) below; the waterline is mid-seam, the seam stored as uncertainty.
 - **BU / VU**: B / V with UniDepth v2's distance and focal (`DEPTH2_ID`; per object

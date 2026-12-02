@@ -155,6 +155,16 @@ WATERLINE = os.environ.get("GEO_WATERLINE", "mid")
 MAX_OBJECTS = 10                      # routes B/V: per frame, highest SAM 3 score first
 DEDUP_IOU = 0.6                       # two phrases' masks overlapping more = one object
 MAX_VLM_SIZE_CM = 1000.0              # route V: a VLM size above this (or <= 0) is not an answer
+# Frame answer, weighted (owner, 2026-12-02): each object's depth carries a +- range (err_cm) =
+# half its table entry's size range (+ ruler error for R) + half the waterline seam in cm; the
+# frame weighs objects by 1 / err^2, so a cone (+-2 cm) counts far more than a car (+-5) or a
+# hydrant (+-17). Centre = weighted median; an object is an outlier when it is more than
+# MAX_REF_SPREAD_CM / 2 from it AND farther than its own err; the frame abstains (objects_disagree) when the kept
+# objects hold half the weight or less; answer = weighted mean of the kept, +- 1 / sqrt(sum w).
+# Route V / VU sizes are the VLM's own, with no range: those frames keep the plain median.
+# GEO_COMBINE=median brings back the plain median everywhere.
+COMBINE = os.environ.get("GEO_COMBINE", "weighted")
+MIN_ERR_CM = 2.0                      # floor on an object's err (no object is exact)
 MAX_REF_SPREAD_CM = 25.0              # routes B/V: objects kept within +-half of this of the median;
                                       # the rest are dropped as outliers if a majority is kept
 ROUTES = ("A", "B", "V", "BU", "VU", "R", "BS")  # A plane, B table sizes, V VLM sizes; BU / VU = B / V on
@@ -903,6 +913,8 @@ def ref_objects(s: dict, route: str) -> list[dict]:
             if frac is not None:
                 r.update(size_cm=size, method="pose", fraction=frac)
                 r["depth_cm"] = round(frac * size, 1)
+                if route == "B":
+                    r["err_cm"] = round(frac * (e["max_cm"] - e["min_cm"]) / 2 + seam_cm(o), 1)
                 continue
             if route == "B":                    # the table's stature is too loose for size - visible
                 r["why"] = why
@@ -916,12 +928,19 @@ def ref_objects(s: dict, route: str) -> list[dict]:
             vis = round((o["line_px"] - hub) * o["cm_per_px"], 1)
             r.update(size_cm=size, method="hub", visible_cm=vis)
             d = round(size / 2 - vis, 1)
+            if route == "B":                    # + the hub row's own uncertainty: half the widest rows' span + 1 px
+                mx = max(o["widths"])
+                rows = [i for i, v in enumerate(o["widths"]) if v >= mx - 1]
+                hub_cm = ((rows[-1] - rows[0]) / 2 + 1) * o["cm_per_px"]
+                r["err_cm"] = round((e["max_cm"] - e["min_cm"]) / 4 + seam_cm(o) + hub_cm, 1)
         else:
             if route == "B" and not ref_usable(e):
                 r["why"] = "size_varies"
                 continue
             r.update(size_cm=size, method="top")
             d = round(size - o["visible_cm"], 1)
+            if route == "B":
+                r["err_cm"] = round((e["max_cm"] - e["min_cm"]) / 2 + seam_cm(o), 1)
         if d < MIN_DEPTH_CM:
             r["why"] = "visible_taller_than_size"
             continue
@@ -1007,7 +1026,8 @@ def ruler_depth(r: dict, o: dict, e: dict, lab: dict) -> None:
         vis = round(o["visible_px"] * scale, 1)
         r.update(size_cm=e["top_cm"], method="ruler", visible_cm=vis,
                  ruler="+".join(sorted({x["kind"] for x in rs})), cm_per_px=round(scale, 3),
-                 moge_cm_per_px=o["cm_per_px"], err_cm=round(vis * rel, 1))
+                 moge_cm_per_px=o["cm_per_px"],
+                 err_cm=round(vis * rel + (e["max_cm"] - e["min_cm"]) / 2 + o.get("seam_px", 0) / 2 * scale, 1))
         d = round(e["top_cm"] - vis, 1)
     if d < MIN_DEPTH_CM:
         r["why"] = "visible_taller_than_size"
@@ -1015,11 +1035,22 @@ def ruler_depth(r: dict, o: dict, e: dict, lab: dict) -> None:
     r["depth_cm"] = max(0.0, d)
 
 
-def bv_frame(s: dict, route: str) -> dict:
+def seam_cm(o: dict) -> float:
+    """Half the object's waterline seam in cm: the waterline's own uncertainty."""
+    return o.get("seam_px", 0) / 2 * o["cm_per_px"]
+
+
+def _weighted_median(d: np.ndarray, w: np.ndarray) -> float:
+    i = np.argsort(d)
+    c = np.cumsum(w[i])
+    return float(d[i][np.searchsorted(c, c[-1] / 2)])
+
+
+def bv_frame(s: dict, route: str, combine: str | None = None) -> dict:
     """Route B or V for one frame: {depth, why, spread, used: [k], dropped: [k]}.
     Objects more than MAX_REF_SPREAD_CM / 2 from the median are dropped as outliers
     when a strict majority stays; otherwise the frame abstains (objects_disagree)."""
-    res = {"depth": None, "why": None, "spread": None, "used": [], "dropped": []}
+    res = {"depth": None, "why": None, "spread": None, "used": [], "dropped": [], "err_cm": None, "combine": "median"}
     if "objects_b" not in s:
         res["why"] = "not_measured"                  # a row from before the general route B
         return res
@@ -1031,6 +1062,20 @@ def bv_frame(s: dict, route: str) -> dict:
     if not ok:
         from collections import Counter
         res["why"] = Counter(o["why"] for o in objs).most_common(1)[0][0]
+        return res
+    if (combine or COMBINE) == "weighted" and all(o.get("err_cm") is not None for o in ok):
+        d = np.array([o["depth_cm"] for o in ok])
+        u = np.array([max(MIN_ERR_CM, o["err_cm"]) for o in ok])
+        w = 1 / u ** 2
+        centre = _weighted_median(d, w)
+        k = np.abs(d - centre) <= np.maximum(MAX_REF_SPREAD_CM / 2, u)
+        if len(ok) > 1 and w[k].sum() <= w.sum() / 2:
+            res.update(why="objects_disagree", spread=round(float(d.max() - d.min()), 1), combine="weighted")
+            return res
+        res.update(depth=round(float((w[k] * d[k]).sum() / w[k].sum()), 1),
+                   spread=round(float(d[k].max() - d[k].min()), 1), err_cm=round(float(w[k].sum() ** -0.5), 1),
+                   used=[o["k"] for o, x in zip(ok, k) if x], dropped=[o["k"] for o, x in zip(ok, k) if not x],
+                   combine="weighted")
         return res
     med = float(np.median([o["depth_cm"] for o in ok]))
     keep = [o for o in ok if abs(o["depth_cm"] - med) <= MAX_REF_SPREAD_CM / 2]
@@ -1385,6 +1430,7 @@ def summary(scene: str = "real") -> dict:
         "ruler_check": ruler_check(shots, frames),
         "scale_check": scale_check(shots, frames),
         "waterline_check": waterline_check(shots, frames),
+        "combine_check": combine_check(shots, frames),
         "contact_minus_shore_level_cm_median": med(gaps),
         "seconds_per_frame_median": med(secs),
         "per_shot": per_shot,
@@ -1397,6 +1443,34 @@ def summary(scene: str = "real") -> dict:
         os.fsync(fh.fileno())
     os.replace(tmp, OUT_DIR / name)
     return res
+
+
+def combine_check(shots: list[dict], frames: dict) -> dict:
+    """Weighted frame answers (objects weighed by their size range) next to the plain median, per
+    route with ranges: frames answered by each, how far the answers move, and the +- ranges."""
+    out = {}
+    for route in ("B", "BU", "R", "BS"):
+        n_w = n_m = 0
+        moved, errs, both_multi = [], [], 0
+        for shot in shots:
+            for j in range(FRAMES_PER_SHOT):
+                r = frames.get((shot["id"], j))
+                if not r or "objects_b" not in r or abstain_reason(r, route) in ("error", "no_water"):
+                    continue
+                w, m = bv_frame(r, route, "weighted"), bv_frame(r, route, "median")
+                n_w += w["depth"] is not None
+                n_m += m["depth"] is not None
+                if w["err_cm"] is not None:
+                    errs.append(w["err_cm"])
+                if w["depth"] is not None and m["depth"] is not None:
+                    moved.append(abs(w["depth"] - m["depth"]))
+                    both_multi += len(w["used"]) + len(w["dropped"]) > 1
+        out[route] = {"frames_weighted": n_w, "frames_median": n_m, "frames_both": len(moved),
+                      "of_which_multi_object": both_multi,
+                      "moved_cm_median": round(float(np.median(moved)), 1) if moved else None,
+                      "moved_5cm_or_more": int(sum(x >= 5 for x in moved)),
+                      "err_cm_q25_50_75": np.percentile(errs, [25, 50, 75]).round(1).tolist() if errs else None}
+    return out
 
 
 def waterline_check(shots: list[dict], frames: dict) -> dict:

@@ -889,6 +889,40 @@ frame, median range of their depths, B 23.2 -> 24.9 cm, V 51.5 -> 51.5, BU
 seam is not what makes objects disagree; the sizes and MoGe's scale are bigger
 errors. Both reports are built; the 400-shot test set will say more.
 
+### Objects weighed by how well their size is known, with a +- on every answer (2026-12-02)
+
+After the waterline (above) and the scale fix (route BS), the object's own size
+is the biggest error left: a sedan / SUV / pickup mix-up is 25-50 cm, and the
+table's ranges run from +-2 cm (cones, barriers) to +-17 cm (hydrants). Two
+read-time changes (no GPU, `bv_frame`):
+
+1. **Every object's depth carries a +- (`err_cm`)**: half its table entry's
+   size range + half its waterline seam in cm; tyres by hub add the hub row's
+   own uncertainty (half the span of the widest rows + 1 px); people by pose
+   use the stature range x the fraction under water; route R adds the ruler's
+   1-px error. Route V / VU use the VLM's own size, which has no range -> no +-.
+2. **The frame weighs its objects by 1 / err^2** (`COMBINE = "weighted"`,
+   `GEO_COMBINE=median` for the old rule). Centre = weighted median; an object is
+   an outlier when it is more than 12.5 cm from the centre AND farther than its
+   own +-; the frame abstains (objects_disagree) when the kept objects hold half
+   the weight or less; answer = weighted mean of the kept, +- 1 / sqrt(sum of
+   weights) (independent objects). V / VU frames keep the plain median.
+
+Tried first and dropped: tolerance 12.5 cm + the object's own +- (kept objects
+from 20 to 51 cm in one frame); the tolerance alone at 12.5 (dropped a bollard
+15 cm from a mailbox although its own +- is 16); hubs without their row error
+(a hub at +-3.4 cm outvoted three cars).
+
+Pilot (46 shots; `summary.json` `combine_check`): route B 43 -> 46 frames
+(objects_disagree 9 -> 6), BU 43 -> 48; on frames both rules answer, the answer
+moves a median 0.2 cm, >= 5 cm on 5 of 43 (B). R and BS are single-object
+frames, unchanged. The +- on a B frame answer: quartiles 4.2 / 7.2 / 9.8 cm; R
++-17 cm (vehicle size ranges + plate px). Most multi-object frames hold
+objects of similar range (36 frames with >= 2 objects, 9 mixing ranges 2x
+apart), so weighting rarely moves an answer; where it does, a tighter object
+decides: e.g. `s0eAgfxMfXg` f2, a bus tyre (26.6 +- 6.9) over two bus bodies
+(102 +- 23.5); `HAjn-D7TXKk` f1, one mailbox over another farther off.
+
 ## Dry-scene calibration (2026-11-03)
 
 Question: can SAM 3 + MoGe-2 measure objects of known size correctly? Tested

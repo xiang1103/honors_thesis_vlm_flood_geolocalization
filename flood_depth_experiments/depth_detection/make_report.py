@@ -140,11 +140,11 @@ METHOD = {
     "top": "",
     "pose": "<br><span class='muted'>keypoints: {fraction:.0%} of {size_cm:g} cm under water</span>",
     "hub": "<br><span class='muted'>top hidden; hub: {size_cm:g}/2 − {visible_cm:g} cm</span>",
-    "ruler": "<br><span class='muted'>±{err_cm:g}; {ruler}: {cm_per_px:.2f} cm/px (MoGe {moge_cm_per_px:.2f}); "
+    "ruler": "<br><span class='muted'>{ruler}: {cm_per_px:.2f} cm/px (MoGe {moge_cm_per_px:.2f}); "
              "{size_cm:g} − {visible_cm:g}</span>",
-    "stop_sign": "<br><span class='muted'>±{err_cm:g}; stop sign face: {cm_per_px:.2f} cm/px; "
+    "stop_sign": "<br><span class='muted'>stop sign face: {cm_per_px:.2f} cm/px; "
                  "mount {size_cm:g} − {visible_cm:g}</span>",
-    "tyre_self": "<br><span class='muted'>±{err_cm:g}; own width: {cm_per_px:.2f} cm/px (MoGe {moge_cm_per_px:.2f}); "
+    "tyre_self": "<br><span class='muted'>own width: {cm_per_px:.2f} cm/px (MoGe {moge_cm_per_px:.2f}); "
                  "{size_cm:g}/2 − {visible_cm:g}</span>",
 }
 
@@ -168,7 +168,9 @@ def frame_cell(r: dict | None, route: str) -> str:
     if d is None:
         extra = f"<br><span class='muted'>{span}</span>" if why == "objects_disagree" else ""
         return f"<span class='muted'>{reason(why)}</span>{extra}"
-    return f"<span class='ans'>{d:g} cm</span>" + (f"<br><span class='muted'>{span}</span>" if span else "")
+    err = bv_frame(r, route)["err_cm"] if route != "A" else None
+    pm = f" ± {err:g}" if err is not None else ""
+    return f"<span class='ans'>{d:g}{pm} cm</span>" + (f"<br><span class='muted'>{span}</span>" if span else "")
 
 
 def objects_table(sid: str, frames: dict) -> str:
@@ -198,7 +200,8 @@ def objects_table(sid: str, frames: dict) -> str:
                 return f"<span class='muted'>{reason(x['why'])}</span>"
             if x["k"] in drop[route]:
                 return f"<s>{x['depth_cm']:g}</s> <span class='muted'>outlier, dropped</span>"
-            return f"<span class='ans'>{x['depth_cm']:g}</span>" + METHOD.get(x["method"], "").format(**x)
+            pm = f" <span class='muted'>±{x['err_cm']:g}</span>" if x.get("err_cm") is not None else ""
+            return f"<span class='ans'>{x['depth_cm']:g}</span>{pm}" + METHOD.get(x["method"], "").format(**x)
         for o in r["objects_b"]:
             k = o["k"]
             lab = labels.get((sid, j, k), {})
@@ -277,8 +280,11 @@ def main() -> int:
            "(sign bottom to the waterline at the post) × the face's cm per pixel.</li>"
            "<li>Objects whose top is hidden: <b>people</b> use pose keypoints (where on the body the water "
            "reaches × stature); <b>tyres</b> under a wheel arch use the hub row (half the diameter).</li>"
-           "<li>B and V give a frame one answer: the median of its objects, after dropping objects more than "
-           f"{MAX_REF_SPREAD_CM / 2:g} cm from the median -- only if most objects are kept.</li></ul>",
+           "<li>B, BU, R and BS give a frame one answer: the objects' depths weighed by 1 / range² (each object's ± "
+           "= half its table size range + half its waterline seam, + the ruler's error for R), after dropping objects "
+           f"more than {MAX_REF_SPREAD_CM / 2:g} cm and more than their own ± from the weighted median -- only if the kept "
+           "objects hold most of the weight. The ± on the answer combines the kept objects'. V and VU (no size "
+           "ranges): the plain median, same drop rule.</li></ul>",
            "<p class='legend'><span style='background:#2870ff'>water</span><span style='background:#28c846'>dry "
            "ground</span><span style='background:#ff961e'>objects</span><span style='background:#ff0000'>A: "
            "contact</span><span style='background:#ffeb00'>A: shore</span><span style='background:#ff00ff'>B/V: "
@@ -295,6 +301,12 @@ def main() -> int:
         out.append(f"<p class='muted'>Route R: {rc.get('objects_with_ruler')} objects measured with a ruler "
                    f"({', '.join(f'{k} {v}' for k, v in (rc.get('rulers') or {}).items())}). MoGe's cm per pixel ÷ "
                    f"the ruler's, quartiles {rc.get('moge_over_ruler_scale_q25_50_75')} (1 = the same scale).</p>")
+    cc = summ.get("combine_check") or {}
+    if cc:
+        out.append("<p class='muted'>Frame answers weigh objects by their size range (a cone counts more than a car): "
+                   + "; ".join(f"{k}: {v['frames_weighted']} frames answered (plain median {v['frames_median']}), "
+                               f"moved {v['moved_5cm_or_more']} of {v['frames_both']} by ≥ 5 cm, ± median {v['err_cm_q25_50_75'][1] if v['err_cm_q25_50_75'] else '–'} cm"
+                               for k, v in cc.items()) + ". Route V's sizes are the VLM's own, with no range: plain median.</p>")
     wc = summ.get("waterline_check") or {}
     if wc:
         rg = wc.get("object_depth_range_cm") or {}
