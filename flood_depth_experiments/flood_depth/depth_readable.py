@@ -45,7 +45,7 @@ from viewpoint_filter import parse_answer, targets  # noqa: E402
 
 OUT_DIR = scene_filter.DEPTH_DIR / "depth_readable"
 
-PROMPT = """These are three frames from one shot of a flood video, in order. Could a person looking at these frames tell how deep the water is? They could if something whose height people know -- a person, a car, a curb, a doorstep, a door, a sign post, a fire hydrant, a fence -- stands in the water, so you can see where the water reaches on it. Answer no if nothing standing in the water shows the depth, or if you cannot see where the water reaches.
+PROMPT = """These are three frames from one shot of a flood video, in order. Could a person looking at these frames tell how deep the water is? They could if the water reaches some everyday thing whose size most people know well from daily life, so they can judge the depth against it at a glance, and the frames are clear enough to see where the water meets it. Answer no if nothing familiar stands in the water, or if you cannot see clearly where the water reaches.
 
 Answer with a single word: yes or no."""
 
