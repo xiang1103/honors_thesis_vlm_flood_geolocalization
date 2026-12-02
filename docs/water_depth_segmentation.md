@@ -889,6 +889,12 @@ frame, median range of their depths, B 23.2 -> 24.9 cm, V 51.5 -> 51.5, BU
 seam is not what makes objects disagree; the sizes and MoGe's scale are bigger
 errors. Both reports are built; the 400-shot test set will say more.
 
+Added the same day: a frame whose rulers' fixes differ by more than 1.5x abstains
+(`rulers_disagree`, `SCALE_MAX_RULER_RATIO`). Pilot pairs: real plates 1.14x and
+1.21x apart; a blurry car read as a plate 1.99x (now caught). It does NOT catch
+the split-screen: its two red blobs read as plates agree with each other (x5.9,
+x7.1); that one is the scene filter's to catch.
+
 ### Objects weighed by how well their size is known, with a +- on every answer (2026-12-02)
 
 After the waterline (above) and the scale fix (route BS), the object's own size

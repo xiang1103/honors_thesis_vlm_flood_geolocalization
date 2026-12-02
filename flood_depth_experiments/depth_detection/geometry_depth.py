@@ -179,6 +179,11 @@ ROUTES = ("A", "B", "V", "BU", "VU", "R", "BS")  # A plane, B table sizes, V VLM
 # time (`frame_rulers`, with MoGe's distance at the part); the checks below are read-time.
 SCALE_MIN_PX = 15                     # plate width / stop-sign face height, px (1 px = <= 7%)
 SCALE_MIN_PLATE_SCORE = 0.6           # SAM 3 score for a plate to set a frame's scale
+SCALE_MAX_RULER_RATIO = 1.5           # a frame whose rulers' fixes differ by more than this abstains
+                                      # (rulers_disagree): one is not a plate / sign, or MoGe's shape is off.
+                                      # Pilot pairs: real plates 1.14x, 1.21x apart; a blurry car read as a plate
+                                      # 1.99x (caught). NOT caught: a split-screen's two red blobs read as plates
+                                      # agree with each other (x5.9, x7.1) -- the scene filter's job
 # Route R (2026-12-02): "size - visible height" like B, but cm per pixel comes from a part of
 # the SAME object whose real size is fixed (a licence plate, a tyre), not from MoGe's distance /
 # focal. Part and object are at the same distance, so the depth model's scale error cancels.
@@ -984,7 +989,10 @@ def scale_fix(s: dict) -> tuple[float | None, str | None]:
     rs = scale_rulers(s)
     if not rs:
         return None, "no_scale_ruler"
-    return float(np.median([r["fix"] for r in rs])), None
+    fixes = [r["fix"] for r in rs]
+    if max(fixes) / min(fixes) > SCALE_MAX_RULER_RATIO:
+        return None, "rulers_disagree"
+    return float(np.median(fixes)), None
 
 
 def ruler_depth(r: dict, o: dict, e: dict, lab: dict) -> None:

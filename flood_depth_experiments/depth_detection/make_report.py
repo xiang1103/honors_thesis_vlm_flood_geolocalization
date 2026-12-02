@@ -93,6 +93,7 @@ for (const box of boxes) box.addEventListener('change', () => {
 #: abstain codes -> plain words (frame level and object level)
 REASONS = {
     "no_second_depth": "no UniDepth depth on this object",
+    "rulers_disagree": "two plates / stop signs in the frame give scale fixes more than 1.5x apart",
     "no_scale_ruler": "no usable licence plate / stop sign in the frame to fix MoGe's scale",
     "person_no_ruler": "person: route R does not measure people (pose in B needs no scale)",
     "no_ruler": "no licence plate found on it",
