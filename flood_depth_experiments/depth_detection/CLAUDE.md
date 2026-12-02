@@ -23,7 +23,9 @@ overriding another:
 - **R (ruler)**: B with cm per pixel from a licence plate (SAM 3 `PART_QUERY`) on the same
   vehicle, linked by position (`attach_parts`, mask containment), not MoGe. **Plates only**
   (owner, 2026-12-02): tyres were tried and dropped (`RULER_TYRES`), they vary and are seen at an
-  angle. People not measured. 6 frames / 4 shots (doc, "Route R").
+  angle. Stop signs measure their own post (face 76.2 cm tall, bottom 213 cm above the road;
+  `stop_signs`, `stop_sign_rows`): 0 answers on the pilot -- posts stand at the water's edge,
+  SAM 3 misses some posts. People not measured. 6 frames / 4 shots (doc, "Route R").
 - Per object `method`: `top` (size - visible), `pose` (people: ViTPose keypoints
   -> share of stature under water x stature; B uses people only this way),
   `hub` (tyre with its top hidden: diameter / 2 - hub row to waterline).
@@ -59,7 +61,7 @@ summaries are in their own subfolders / `summary_<name>.json` -- keep them.
 ## Ids and resume
 
 - Geometry rows are keyed by `config_id()` (hash of every geometry setting and
-  `segmenter_id()`); current native `geo:886213d9` (+ licence-plate parts for route R, 2026-12-02; before: `geo:b50935f3` + UniDepth v2, `geo:c7fd7194`, scan `geo:97b6f4e6`). Changing anything there is a new
+  `segmenter_id()`); current native `geo:c7915b31` (+ licence-plate and stop-sign parts for route R, 2026-12-02; before: `geo:886213d9`, `geo:b50935f3` + UniDepth v2, `geo:c7fd7194`, scan `geo:97b6f4e6`). Changing anything there is a new
   config: a full rerun, old rows kept. Readers use the current config only.
 - Object labels are keyed `(id, frame, k, config, prompt_id)`. `k` is the
   object's index in that config's `objects_b`, so labels are only valid for

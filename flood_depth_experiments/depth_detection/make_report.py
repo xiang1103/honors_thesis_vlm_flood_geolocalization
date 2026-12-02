@@ -31,7 +31,7 @@ ROUTES = [("A", "water level − dry-ground plane"),
           ("V", "VLM's size − visible height"),
           ("BU", "route B, UniDepth v2 distances"),
           ("VU", "route V, UniDepth v2 distances"),
-          ("R", "table size − visible height, scale from a licence plate on the object")]
+          ("R", "scale from a licence plate on the vehicle, or a stop sign on its post")]
 #: full_5cm's shot-level conditions (C1 is per frame, shown in the frame columns)
 VLM_SHOT_CONDITIONS = [("C2", "3 frames together"), ("C3", "+ uploader text"),
                        ("C4", "+ typical object heights"), ("C5", "+ detector boxes"),
@@ -91,6 +91,9 @@ REASONS = {
     "person_no_ruler": "person: route R does not measure people (pose in B needs no scale)",
     "no_ruler": "no licence plate found on it",
     "tyre_not_ruler": "tyre: route R uses licence plates only",
+    "stop_low_score": "stop sign: SAM 3 score under 0.8",
+    "no_post": "stop sign: no post found under it",
+    "post_not_in_water": "stop sign: its post does not reach the water",
     "ruler_not_inside": "plate / tyre not inside the object's mask",
     "ruler_cut_off": "plate / tyre cut off by the frame",
     "ruler_under_water": "plate under the waterline",
@@ -133,6 +136,8 @@ METHOD = {
     "hub": "<br><span class='muted'>top hidden; hub: {size_cm:g}/2 − {visible_cm:g} cm</span>",
     "ruler": "<br><span class='muted'>±{err_cm:g}; {ruler}: {cm_per_px:.2f} cm/px (MoGe {moge_cm_per_px:.2f}); "
              "{size_cm:g} − {visible_cm:g}</span>",
+    "stop_sign": "<br><span class='muted'>±{err_cm:g}; stop sign face: {cm_per_px:.2f} cm/px; "
+                 "mount {size_cm:g} − {visible_cm:g}</span>",
     "tyre_self": "<br><span class='muted'>±{err_cm:g}; own width: {cm_per_px:.2f} cm/px (MoGe {moge_cm_per_px:.2f}); "
                  "{size_cm:g}/2 − {visible_cm:g}</span>",
 }
@@ -175,6 +180,13 @@ def objects_table(sid: str, frames: dict) -> str:
         rr = {o["k"]: o for o in ref_objects(r, "R")}
         drop = {x: set(bv_frame(r, x)["dropped"]) for x in ("B", "V", "BU", "VU", "R")}
         vid, num = sid.split(":")
+
+        def dcell(x, route, drop=drop):
+            if x["depth_cm"] is None:
+                return f"<span class='muted'>{reason(x['why'])}</span>"
+            if x["k"] in drop[route]:
+                return f"<s>{x['depth_cm']:g}</s> <span class='muted'>outlier, dropped</span>"
+            return f"<span class='ans'>{x['depth_cm']:g}</span>" + METHOD.get(x["method"], "").format(**x)
         for o in r["objects_b"]:
             k = o["k"]
             lab = labels.get((sid, j, k), {})
@@ -186,12 +198,6 @@ def objects_table(sid: str, frames: dict) -> str:
                    f"{'' if ref_usable(e) else ', not used: size varies'}</span>") if e else \
                 ("<span class='muted'>none / can't tell</span>" if lab else "<span class='muted'>not asked</span>")
 
-            def dcell(x, route):
-                if x["depth_cm"] is None:
-                    return f"<span class='muted'>{reason(x['why'])}</span>"
-                if x["k"] in drop[route]:
-                    return f"<s>{x['depth_cm']:g}</s> <span class='muted'>outlier, dropped</span>"
-                return f"<span class='ans'>{x['depth_cm']:g}</span>" + METHOD.get(x["method"], "").format(**x)
             vsz = fmt(vlm_size(lab)) if vlm_size(lab) is not None or lab.get("vlm_top_cm") is None \
                 else "<span class='muted'>implausible</span>"
             rows.append(
@@ -205,6 +211,10 @@ def objects_table(sid: str, frames: dict) -> str:
                    if "visible_cm_u" in o else "<td class='num muted'>–</td>")
                 + f"<td class='num'>{dcell(bu[k], 'BU')}</td><td class='num'>{dcell(vu[k], 'VU')}</td>"
                 + f"<td class='num'>{dcell(rr[k], 'R')}</td></tr>")
+        for x in (o for o in ref_objects(r, "R") if o["entry"] == "stop_sign"):
+            rows.append(f"<tr><td>{j + 1}</td><td>{x['k']}</td><td></td><td>stop sign</td>"
+                        "<td colspan='10' class='muted'>measures its own post (route R only)</td>"
+                        f"<td class='num'>{dcell(x, 'R')}</td></tr>")
     if not rows:
         return "<p class='muted'>No reference object standing in water in any frame.</p>"
     return (f"<details><summary>Objects in water used by routes B / V / R ({len(rows)})</summary><table class='obj'><tr><th>frame</th><th>#</th><th>object</th><th>SAM 3 phrase</th>"
@@ -244,7 +254,9 @@ def main() -> int:
            "<li><b>V</b> -- the same, but the height is the VLM's own estimate, asked without the table.</li>"
            "<li><b>R</b> -- like B, but centimetres per pixel come from a licence plate (US 30.5 cm / EU 52 cm "
            "wide) on the same vehicle, not from MoGe's distance. A plate is tied to its vehicle by position "
-           "(inside its mask, above its waterline).</li>"
+           "(inside its mask, above its waterline). A stop sign measures its own post: face 76.2 cm tall, "
+           "bottom mounted 213 cm (7 ft, the MUTCD minimum in towns) above the road edge; depth = 213 − "
+           "(sign bottom to the waterline at the post) × the face's cm per pixel.</li>"
            "<li>Objects whose top is hidden: <b>people</b> use pose keypoints (where on the body the water "
            "reaches × stature); <b>tyres</b> under a wheel arch use the hub row (half the diameter).</li>"
            "<li>B and V give a frame one answer: the median of its objects, after dropping objects more than "

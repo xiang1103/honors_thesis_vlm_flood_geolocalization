@@ -36,7 +36,7 @@ QUERIES = {
 }
 #: Parts with a fixed real size (route R's rulers, 2026-12-02). Kept OUT of the water / ground /
 #: object masks, so adding them changes nothing for routes A / B / V.
-PART_QUERY = "license plate."
+PART_QUERY = "license plate. stop sign."
 SAM3_THRESHOLD = 0.40
 MAX_BOXES = 12          # per class
 #: Segmenter.zoom: crop = object box + ZOOM_PAD x its size on each side (context for

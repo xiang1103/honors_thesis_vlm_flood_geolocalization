@@ -792,6 +792,28 @@ shots** (8 plates, all US-shaped); B - R median -0.7 cm (abs 4.3, n 2), V - R
 -5.0 (abs 7.7, n 3). Too few to judge; more fixed-size rulers are needed
 (next step).
 
+**Stop signs (owner, same day; config `geo:c7915b31`, `PART_QUERY` adds
+"stop sign")**: a stop sign measures its own post. Face 76.2 cm (30 in, MUTCD
+R1-1), its HEIGHT gives cm/px (turning shrinks the width only); bottom at
+least 213.4 cm (7 ft) above the road edge in towns (MUTCD 2A.18); post = the
+SAM 3 "pole" mask under the sign's middle third; waterline = where water
+starts under the post. depth = 213.4 - (waterline - sign bottom) x cm/px.
+
+How common: SAM 3 (score >= 0.5) finds a stop sign in **90 of 1,500 random
+flood shots' key frames (6%)**, but mostly tiny (median ~11 px wide on the
+320-px frames). In the pilot, 13 frames / 8 shots; looked at: those scoring
+>= 0.85 are real stop signs (3 shots), the rest are distant red lights, a TV
+graphic, a parking sign -> `STOP_MIN_SCORE = 0.8`.
+
+Result on the pilot: **0 answers**. Of the 7 real sign-frames: post not in
+water 4 (the posts stand on the grass / sidewalk at the water's edge), no
+pole mask under the sign 2 (`R17a23SZcws`, where the post clearly stands in
+water -- SAM 3 did not mask it), and 1 reached water but read 251 cm from
+sign bottom to waterline, more than the 213 cm mount (`OAZKqcG2HTU` f0: the
+sign is mounted higher, or the post stands above road level). So the
+7-ft rule is a minimum, not a value, and posts are rarely IN the water.
+R overall: 6 frames / 4 shots (plates; 1 stop sign got a scale but no depth).
+
 ## Dry-scene calibration (2026-11-03)
 
 Question: can SAM 3 + MoGe-2 measure objects of known size correctly? Tested

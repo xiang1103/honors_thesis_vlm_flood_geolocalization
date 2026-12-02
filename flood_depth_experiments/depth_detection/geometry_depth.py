@@ -153,6 +153,17 @@ RULER_STORE_BOX = 0.8                 # stored: share of the part inside the par
 RULER_MIN_INSIDE = 0.5                # used: share of the part's mask inside the parent's MASK
 RULER_MIN_PX = 8                      # used: plate width / tyre widest row in px
 PLATES = {"us": (30.5, (1.2, 3.5)), "eu": (52.0, (3.5, 6.0))}   # width cm, width/height px range
+# Stop signs (2026-12-02): a stop sign measures its own post. The face is 30 in (76.2 cm) across
+# flats on conventional roads (MUTCD R1-1; 36 in on multi-lane roads), and its bottom is at least
+# 7 ft (213.4 cm) above the near edge of the road in business / residential areas (MUTCD
+# 2A.18). The face's HEIGHT gives cm per px (turning the sign shrinks its width, not its height);
+# the post is the SAM 3 "pole" mask right under the sign; the waterline is where water starts
+# under the post. depth = mount height - (waterline row - sign bottom row) x cm per px.
+STOP_FACE_CM = 76.2
+STOP_MOUNT_CM = (213.4, 213.4, 243.8)  # (used, min, max): 7 ft minimum; often a little higher
+STOP_MIN_SCORE = 0.8                  # used: below this SAM 3's "stop signs" were red lights, graphics
+STOP_SHAPE = (0.4, 1.25)              # used: face width / height (turned signs are narrower)
+STOP_POST_GAP_PX = 4                  # stored: pole pixels must start within this below the sign
 #: tyre entry per vehicle entry: the tyre a vehicle part is measured against
 TYRE_FOR = {"car_sedan": "tyre_car", "car_suv_small": "tyre_suv", "car_suv_large": "tyre_suv",
             "pickup_full": "tyre_suv", "pickup_mid": "tyre_suv", "minivan": "tyre_suv",
@@ -203,7 +214,7 @@ def config_id(frames: str | None = None) -> str:
              SLOPE_MAX_DEG, RANSAC_ITERS, WATERLINE_PX, VERTICAL_MAX_COS,
              MAX_RANGE_M, "route-b-objects-seam", REF_PHRASES, MIN_OBJ_PX, MIN_OBJ_WATER_PX, SEAM_PX,
              MAX_OBJECTS, DEDUP_IOU, "pose+widths", POSE_ID, "depth2", DEPTH2_ID,
-             "parts", RULER_MIN_MASK_PX, RULER_STORE_BOX]
+             "parts", RULER_MIN_MASK_PX, RULER_STORE_BOX, "stop", STOP_POST_GAP_PX]
     if frames != "scan":
         parts.append(f"frames:{frames}")
     return "geo:" + hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:8]
@@ -448,6 +459,87 @@ def route_b(s: dict, draw: dict, points: np.ndarray, valid: np.ndarray, masks, f
             break
     attach_parts(objs, kept, masks)
     s["objects_b"] = objs
+    s["stop_signs"] = stop_signs(masks)
+
+
+def stop_signs(masks) -> list[dict]:
+    """Route R, stop signs, geometry part: per stop sign, its face box and, if a SAM 3 "pole"
+    mask runs down from it, the post's bottom and the waterline under it (mid-seam, as objects)."""
+    h, w = masks.water.shape
+    poles = [m for ph, _, m in masks.instances if ph == "pole"]
+    out = []
+    for ph, sc, m in masks.parts:
+        if ph != "stop sign":
+            continue
+        ys, xs = np.nonzero(m)
+        x0, x1, y0, y1 = int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max())
+        rec = {"score": sc, "box": [x0, y0, x1, y1], "w_px": x1 - x0 + 1, "h_px": y1 - y0 + 1,
+               "edge": x0 == 0 or y0 == 0 or x1 == w - 1 or y1 == h - 1}
+        out.append(rec)
+        third = max(1, (x1 - x0 + 1) // 3)
+        band = slice(x0 + third, x1 - third + 1)            # the middle third: where the post is
+        best = None
+        for pm in poles:
+            below = pm[y1 + 1:, band]
+            rows = np.nonzero(below.any(1))[0]
+            if len(rows) and rows[0] < STOP_POST_GAP_PX:
+                run = np.nonzero(np.diff(rows) > 1)[0]       # the post: rows down to the first gap
+                bottom = y1 + 1 + int(rows[run[0]] if len(run) else rows[-1])
+                if best is None or bottom > best[0]:
+                    best = (bottom, pm)
+        if best is None:
+            rec["why"] = "no_post"
+            continue
+        bottom, pm = best
+        lines, seams = [], []
+        for x in range(band.start, band.stop):
+            col = np.nonzero(pm[y1 + 1:bottom + 1, x])[0]
+            if not len(col):
+                continue
+            b = y1 + 1 + int(col.max())
+            wr = np.nonzero(masks.water[b + 1:min(h, b + 1 + SEAM_PX), x])[0]
+            if len(wr):
+                lines.append(b + (wr[0] + 1) / 2)
+                seams.append(int(wr[0]))
+        rec["post_bottom_px"] = bottom
+        if not lines:
+            rec["why"] = "post_not_in_water"
+            continue
+        rec.update(line_px=round(float(np.median(lines)), 1), seam_px=float(np.median(seams)))
+    return out
+
+
+def stop_sign_rows(s: dict) -> list[dict]:
+    """Route R rows (ref_objects shape) for the frame's stop signs."""
+    out = []
+    used, lo, hi = STOP_MOUNT_CM
+    for i, g in enumerate(s.get("stop_signs", [])):
+        r = {"k": f"stop{i}", "phrase": "stop sign", "visible_cm": None, "size_cm": None, "entry": "stop_sign",
+             "method": None, "depth_cm": None, "why": None}
+        out.append(r)
+        ratio = g["w_px"] / g["h_px"]
+        if g["score"] < STOP_MIN_SCORE:
+            r["why"] = "stop_low_score"
+        elif g["edge"]:
+            r["why"] = "ruler_cut_off"
+        elif not STOP_SHAPE[0] <= ratio <= STOP_SHAPE[1]:
+            r["why"] = "ruler_wrong_shape"
+        elif g["h_px"] < RULER_MIN_PX:
+            r["why"] = "ruler_too_small"
+        elif "line_px" not in g:
+            r["why"] = g.get("why", "no_post")
+        else:
+            scale = STOP_FACE_CM / g["h_px"]
+            vis = round((g["line_px"] - g["box"][3]) * scale, 1)
+            d = round(used - vis, 1)
+            r.update(size_cm=used, method="stop_sign", visible_cm=vis, ruler="stop_sign",
+                     cm_per_px=round(scale, 3), moge_cm_per_px=None,
+                     err_cm=round(vis / g["h_px"] + (hi - lo) / 2, 1))
+            if d < MIN_DEPTH_CM:
+                r["why"] = "visible_taller_than_size"
+            else:
+                r["depth_cm"] = max(0.0, d)
+    return out
 
 
 def attach_parts(objs: list[dict], obj_masks: list[np.ndarray], masks) -> None:
@@ -455,7 +547,7 @@ def attach_parts(objs: list[dict], obj_masks: list[np.ndarray], masks) -> None:
     whose box holds it most (>= RULER_STORE_BOX), with its share inside that object's mask and
     its pixel size. Tyres: per-row widths, for the hub row and the widest row."""
     h, w = masks.water.shape
-    cands = [("plate", sc, m) for _, sc, m in masks.parts]
+    cands = [("plate", sc, m) for ph, sc, m in masks.parts if ph == "license plate"]
     cands += [("wheel", sc, m) for ph, sc, m in masks.instances if ph in ("tire", "wheel")]
     seen: list[tuple[str, np.ndarray]] = []
     for kind, sc, pm in sorted(cands, key=lambda x: -x[1]):
@@ -706,6 +798,8 @@ def ref_objects(s: dict, route: str) -> list[dict]:
             r["why"] = "visible_taller_than_size"
             continue
         r["depth_cm"] = max(0.0, d)
+    if route == "R":
+        out += stop_sign_rows(s)
     return out
 
 
@@ -1144,12 +1238,13 @@ def ruler_check(shots: list[dict], frames: dict) -> dict:
                 continue
             for o in ref_objects(r, "R"):
                 if o.get("cm_per_px"):
-                    ratio.append(o["moge_cm_per_px"] / o["cm_per_px"])
+                    if o.get("moge_cm_per_px"):
+                        ratio.append(o["moge_cm_per_px"] / o["cm_per_px"])
                     kinds[o["ruler"]] += 1
                 else:
                     whys[o["why"]] += 1
     q = np.percentile(ratio, [25, 50, 75]).round(2).tolist() if ratio else None
-    return {"objects_with_ruler": len(ratio), "rulers": dict(kinds.most_common()),
+    return {"objects_with_ruler": sum(kinds.values()), "rulers": dict(kinds.most_common()),
             "moge_over_ruler_scale_q25_50_75": q, "no_ruler_depth": dict(whys.most_common())}
 
 
