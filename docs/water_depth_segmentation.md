@@ -786,6 +786,12 @@ MoGe, since plates read ~1.0x there too. Not settled: R's tyre rulers need a
 side-on check that works (a VLM yes/no on the crop, or rim ellipse shape);
 plates are cleaner but rare (8 objects in 138 frames).
 
+**Plates only (owner, same day; `RULER_TYRES = False`)**: tyres vary in size
+and are seen at all angles, plates are standard. R then answers **6 frames / 4
+shots** (8 plates, all US-shaped); B - R median -0.7 cm (abs 4.3, n 2), V - R
+-5.0 (abs 7.7, n 3). Too few to judge; more fixed-size rulers are needed
+(next step).
+
 ## Dry-scene calibration (2026-11-03)
 
 Question: can SAM 3 + MoGe-2 measure objects of known size correctly? Tested

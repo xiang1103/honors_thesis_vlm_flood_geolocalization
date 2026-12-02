@@ -145,6 +145,9 @@ ROUTES = ("A", "B", "V", "BU", "VU", "R")  # A plane, B table sizes, V VLM sizes
 # Parts are linked to their object by POSITION (their mask inside the object's), never by the
 # VLM; the object's own size is still the VLM's table pick, as in B. At GPU time route_b stores
 # every candidate part on its best parent (`parts`); the checks below are applied at read time.
+RULER_TYRES = False                   # owner, 2026-12-02: plates only. Tyres vary in size and are often
+                                      # seen at an angle (doc, "Route R"); True brings back tyre rulers
+                                      # and tyres measuring themselves
 RULER_MIN_MASK_PX = 12                # stored: part mask pixels
 RULER_STORE_BOX = 0.8                 # stored: share of the part inside the parent's box
 RULER_MIN_INSIDE = 0.5                # used: share of the part's mask inside the parent's MASK
@@ -618,7 +621,7 @@ def rulers(o: dict, entry: dict) -> tuple[list[dict], str | None]:
                 continue
             out.append({"kind": f"plate_{kind}", "cm_per_px": PLATES[kind][0] / p["w_px"],
                         "rel_err": 1 / p["w_px"]})
-        else:
+        elif RULER_TYRES:
             tyre = REF_ENTRIES.get(TYRE_FOR.get(entry["id"], ""))
             if tyre is None:
                 whys.append("no_tyre_size")
@@ -714,6 +717,9 @@ def ruler_depth(r: dict, o: dict, e: dict, lab: dict) -> None:
     top_vis = not o["top_at_edge"] and lab.get("top_visible") is not False
     if e["id"].startswith("person"):
         r["why"] = "person_no_ruler"
+        return
+    if e["id"] in WHEEL_ENTRIES and not RULER_TYRES:
+        r["why"] = "tyre_not_ruler"
         return
     if e["id"] in WHEEL_ENTRIES:
         scale, hub, why = tyre_scale(o, e["top_cm"], top_visible=top_vis and lab.get("top_visible") is True)

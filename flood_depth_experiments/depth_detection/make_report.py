@@ -31,7 +31,7 @@ ROUTES = [("A", "water level − dry-ground plane"),
           ("V", "VLM's size − visible height"),
           ("BU", "route B, UniDepth v2 distances"),
           ("VU", "route V, UniDepth v2 distances"),
-          ("R", "table size − visible height, scale from a licence plate / tyre on the object")]
+          ("R", "table size − visible height, scale from a licence plate on the object")]
 #: full_5cm's shot-level conditions (C1 is per frame, shown in the frame columns)
 VLM_SHOT_CONDITIONS = [("C2", "3 frames together"), ("C3", "+ uploader text"),
                        ("C4", "+ typical object heights"), ("C5", "+ detector boxes"),
@@ -89,7 +89,8 @@ for (const box of boxes) box.addEventListener('change', () => {
 REASONS = {
     "no_second_depth": "no UniDepth depth on this object",
     "person_no_ruler": "person: route R does not measure people (pose in B needs no scale)",
-    "no_ruler": "no licence plate or tyre found on it",
+    "no_ruler": "no licence plate found on it",
+    "tyre_not_ruler": "tyre: route R uses licence plates only",
     "ruler_not_inside": "plate / tyre not inside the object's mask",
     "ruler_cut_off": "plate / tyre cut off by the frame",
     "ruler_under_water": "plate under the waterline",
@@ -242,9 +243,8 @@ def main() -> int:
            "entry it is) minus the part visible above the water.</li>"
            "<li><b>V</b> -- the same, but the height is the VLM's own estimate, asked without the table.</li>"
            "<li><b>R</b> -- like B, but centimetres per pixel come from a licence plate (US 30.5 cm / EU 52 cm "
-           "wide) or tyre (the table's diameter) on the same object, not from MoGe's distance; a tyre in water "
-           "measures itself (diameter / 2 − waterline to hub). Plates and tyres are tied to their object by "
-           "position (inside its mask).</li>"
+           "wide) on the same vehicle, not from MoGe's distance. A plate is tied to its vehicle by position "
+           "(inside its mask, above its waterline).</li>"
            "<li>Objects whose top is hidden: <b>people</b> use pose keypoints (where on the body the water "
            "reaches × stature); <b>tyres</b> under a wheel arch use the hub row (half the diameter).</li>"
            "<li>B and V give a frame one answer: the median of its objects, after dropping objects more than "
