@@ -270,6 +270,9 @@ def config_id(frames: str | None = None) -> str:
              "edge-waterline-per-column", EDGE_ABOVE_PX, EDGE_BELOW_PX, EDGE_MIN_LAB, EDGE_STRONG, EDGE_FIT_PX]
     if frames != "scan":
         parts.append(f"frames:{frames}")
+    if frames == "slices":                  # which frames were picked is part of the config
+        from slice_frames import selection_id
+        parts.append(selection_id())
     return "geo:" + hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:8]
 
 
@@ -278,14 +281,18 @@ def img_dir(kind: str) -> str:
     return kind if FRAME_SOURCE == "scan" else f"{kind}_{FRAME_SOURCE}"
 
 
-_SLICE_COUNTS: dict[str, int] | None = None
+_SLICE_FILES: dict[str, list[str]] | None = None
 
 
-def slice_counts() -> dict[str, int]:
-    """shot id -> frames slice_frames.py kept (its selection.jsonl; latest row per shot)."""
-    global _SLICE_COUNTS
-    if _SLICE_COUNTS is None:
-        _SLICE_COUNTS = {}
+def slice_files() -> dict[str, list[str]]:
+    """shot id -> file names of the frames slice_frames.py kept under the CURRENT selection
+    settings (its selection.jsonl; latest row per shot). Rows before 2026-12-03 carry no
+    `file` and were JPEG."""
+    global _SLICE_FILES
+    if _SLICE_FILES is None:
+        from slice_frames import selection_id
+        sel = selection_id()
+        _SLICE_FILES = {}
         path = OUT_DIR / "slices" / "selection.jsonl"
         if path.exists():
             for line in path.read_text(encoding="utf-8").splitlines():
@@ -293,9 +300,10 @@ def slice_counts() -> dict[str, int]:
                     row = json.loads(line)
                 except json.JSONDecodeError:
                     continue                     # a killed run's last line
-                if row.get("frames"):
-                    _SLICE_COUNTS[row["id"]] = len(row["frames"])
-    return _SLICE_COUNTS
+                if row.get("frames") and row.get("config") == sel:
+                    num = row["id"].split(":")[1]
+                    _SLICE_FILES[row["id"]] = [f.get("file") or f"{num}_{f['j']}.jpg" for f in row["frames"]]
+    return _SLICE_FILES
 
 
 def frame_paths(shot: dict) -> list[str]:
@@ -304,9 +312,11 @@ def frame_paths(shot: dict) -> list[str]:
     if FRAME_SOURCE == "scan":
         return shot["frames"]
     vid, num = shot["id"].split(":")
-    n = slice_counts().get(shot["id"], 0) if FRAME_SOURCE == "slices" else len(shot["frames"])
+    if FRAME_SOURCE == "slices":
+        return [str((OUT_DIR / "slices" / vid / f).relative_to(PROJECT))
+                for f in slice_files().get(shot["id"], [])]
     return [str((OUT_DIR / FRAME_SOURCE / vid / f"{num}_{j}.jpg").relative_to(PROJECT))
-            for j in range(n)]
+            for j in range(len(shot["frames"]))]
 
 
 # --------------------------------------------------------------------------
@@ -1370,7 +1380,10 @@ def run(args) -> None:
             vid, num = shot["id"].split(":")
             for j, rel in enumerate(frame_paths(shot)):
                 stem = f"{vid}_{num}_{j}.jpg"
-                shutil.copyfile(PROJECT / rel, OUT_DIR / img_dir("frames") / stem)   # unmasked, for the report
+                if rel.endswith(".png"):                  # lossless 'slices' frame: a JPEG copy for the report
+                    Image.open(PROJECT / rel).convert("RGB").save(OUT_DIR / img_dir("frames") / stem, quality=92)
+                else:
+                    shutil.copyfile(PROJECT / rel, OUT_DIR / img_dir("frames") / stem)   # unmasked, for the report
                 t = time.time()
                 rgb = np.asarray(Image.open(PROJECT / rel).convert("RGB"))
                 row = {"id": shot["id"], "frame": j, "config": cfg, "size": [rgb.shape[1], rgb.shape[0]]}

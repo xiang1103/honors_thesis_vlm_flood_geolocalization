@@ -1007,6 +1007,26 @@ the first 2-h retry.
 - Nothing is checked against ground truth: more answers, and answers from more than one
   moment, not "better" ones.
 
+**Lossless frames + sharpness floor (2026-12-03, selection `slices:3ff00cb9`, `geo:6641aaae`).**
+Frames saved as PNG: the pipeline re-runs SAM 3 on the saved file, and on the JPEG it disagreed
+with selection on 16 picked frames (`no_object_in_water` / `no_water`); on PNG 6. Sharpness
+floor: a candidate under 0.5 x the shot's median candidate sharpness (variance of the
+Laplacian) is out before SAM 3 -- relative to the shot, because sharpness depends on resolution
+and content; 149 of 1,728 candidates (9%), 5 slices fell back to their sharpest candidate;
+SAM 3 time per shot ~62 -> ~45 s. Same 46 shots, same code:
+
+| | fixed 3 | slices v1 (JPEG) | slices v2 (PNG + floor) |
+|---|---|---|---|
+| picked frames that answer (B or V) | -- | 164 / 222 (74%) | 167 / 214 (78%) |
+| fallback slices | -- | 62 | 70 |
+| B shots / frames answered / shots >= 2 frames / IQR | 26 / 34% / 13 / 5.4 | 33 / 44% / 26 / 7.4 | 33 / 45% / 28 / 6.7 |
+| V shots / frames answered / shots >= 2 frames / IQR | 31 / 46% / 23 / 16.5 | 40 / 42% / 34 / 8.9 | 38 / 41% / 31 / 14.7 |
+
+The floor costs some fallbacks (fewer candidates left per slice); at shot level v1 and v2 are
+within what 46 shots can tell apart. v2 stays: it removes a measured defect (selection and
+pipeline seeing different pixels) and never picks a blurred frame. Selection rows from
+`slices:576e1c3d` (v1) are kept; readers use the current selection only.
+
 Open: score by the single best object instead of the count (may undo V's extra
 disagreement); whether to make `slices` the default and run it on the test set
 (`GEO_SET=testset` works with it unchanged).

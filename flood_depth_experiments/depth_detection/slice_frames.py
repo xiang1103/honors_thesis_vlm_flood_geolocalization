@@ -15,6 +15,12 @@ Slices: one per full second of the shot, at least 5 and at most 8; a shot under
 Candidates: evenly spaced inside each slice, 4 per second of slice, at least 3,
 at most 8.
 
+Sharpness floor (2026-12-03): every candidate's sharpness (variance of the Laplacian) is
+measured first; a candidate below SHARP_FLOOR x the shot's median candidate sharpness is out
+before SAM 3 sees it. Relative to the shot, not absolute: sharpness depends on resolution and
+content (calm water is smooth), and an absolute floor would drop whole low-res videos. A slice
+where every candidate is below the floor keeps its sharpest candidate (`below_floor: true`).
+
 Score, from SAM 3 masks only (no MoGe, no VLM; the same test routes B / V use,
 geometry_depth.wet_columns):
   1. usable objects: reference phrase, >= MIN_OBJ_PX, >= MIN_OBJ_WATER_PX columns with
@@ -23,17 +29,22 @@ geometry_depth.wet_columns):
      same-object duplicates (DEDUP_IOU) counted once;
   2. tie-break: the largest usable object's visible height in px (top to waterline);
   3. tie-break: sharpness (variance of the Laplacian).
-A slice with no usable object keeps its centre candidate, marked `picked: false`
-(fallback), so every slice is still represented.
+A slice with no usable object keeps its centre candidate (among those above the floor),
+marked `picked: false` (fallback), so every slice is still represented.
+
+Frames are saved as lossless PNG (2026-12-03; JPEG before): the pipeline re-runs SAM 3 on the
+saved file, and on the JPEG it disagreed with the selection's masks on 16 of 222 picked
+frames (`no_object_in_water` / `no_water`).
 
 The video is downloaded once per shot (youtube_download.downloaded: a temporary
 file, deleted when done -- the root CLAUDE.md's transient-bytes rule). Output,
 experiment only:
 
-  scrape_data/experiments/flood_depth/geometry/slices/<video>/shotNNN_<j>.jpg   the kept frames
+  scrape_data/experiments/flood_depth/geometry/slices/<video>/shotNNN_<j>.png   the kept frames
   scrape_data/experiments/flood_depth/geometry/slices/selection.jsonl          one line per shot (resume):
-      {id, video_id, shot, start_s, end_s, width, height, config, frames: [{j, slice, t, picked,
-       n_in_water, max_visible_px, sharpness, candidates: [{t, n, px, sharp}]}], at}
+      {id, video_id, shot, start_s, end_s, width, height, config, sharp_floor, frames: [{j, file,
+       slice, t, picked, below_floor, n_in_water, max_visible_px, sharpness,
+       candidates: [{t, sharp, floor_ok, n, px}]}], at}     (n / px only for candidates SAM 3 scored)
 
 Then the usual steps with GEO_FRAMES=slices (own config id; summary_slices.json,
 report_slices.html):
@@ -44,7 +55,9 @@ report_slices.html):
     GEO_FRAMES=slices python3 flood_depth_experiments/depth_detection/geometry_depth.py --summary
     GEO_FRAMES=slices python3 flood_depth_experiments/depth_detection/make_report.py
 
-Exits 3 if YouTube blocks downloads (as scan_shots.py does); re-run later, it resumes.
+Exits 3 if YouTube blocks downloads (as scan_shots.py does); re-run later, it resumes. A helper that
+fails (the PO-token provider timing out) is retried per shot, 3 times a minute apart; then exit 4, the
+shot left pending.
 """
 from __future__ import annotations
 
@@ -75,15 +88,21 @@ MAX_SLICES = 8
 CANDIDATES_PER_S = 4
 MIN_CANDIDATES = 3
 MAX_CANDIDATES = 8
+SHARP_FLOOR = 0.5         # x the shot's median candidate sharpness; pilot 2026-12-02: drops ~8%
+FRAME_EXT = ".png"        # lossless, so the pipeline's SAM 3 sees the pixels selection scored
 GAP_S = 10.0              # mean pause between downloads, as the scan
 EXIT_BLOCKED = 3
+EXIT_TRANSIENT = 4        # a helper kept failing (e.g. the PO-token provider timing out); the shot is left
+                          # pending, not recorded, so a re-run tries it again (as native_frames.py)
+TRANSIENT_TRIES = 3       # per shot, TRANSIENT_WAIT_S apart
+TRANSIENT_WAIT_S = 60
 SEL_DIR = OUT_DIR / "slices"
 SEL_FILE = SEL_DIR / "selection.jsonl"
 
 
 def selection_id() -> str:
     """Every setting that changes which frames are kept."""
-    cfg = json.dumps([SLICE_S, MIN_SLICES, MIN_SLICES_SHORT, MAX_SLICES, CANDIDATES_PER_S,
+    cfg = json.dumps([SHARP_FLOOR, FRAME_EXT, SLICE_S, MIN_SLICES, MIN_SLICES_SHORT, MAX_SLICES, CANDIDATES_PER_S,
                       MIN_CANDIDATES, MAX_CANDIDATES, segmenter_id(), MIN_OBJ_PX, MIN_OBJ_WATER_PX,
                       SEAM_PX, DEDUP_IOU, POSE_MIN_BOX_PX, REF_PHRASES])
     return "slices:" + hashlib.sha256(cfg.encode()).hexdigest()[:8]
@@ -107,9 +126,14 @@ def slices(start: float, end: float) -> list[tuple[float, float, list[float]]]:
     return out
 
 
+def sharpness(rgb: np.ndarray) -> float:
+    """Variance of the Laplacian: higher = sharper."""
+    import cv2
+    return round(float(cv2.Laplacian(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY), cv2.CV_64F).var()), 1)
+
+
 def score(seg, rgb: np.ndarray) -> dict:
     """Objects routes B / V could measure in this frame, by their own in-water test."""
-    import cv2
     from PIL import Image
     water, instances = seg.water_and_objects(Image.fromarray(rgb))
     kept, px = [], []
@@ -129,9 +153,58 @@ def score(seg, rgb: np.ndarray) -> dict:
             continue
         kept.append(m)
         px.append(float(np.median(lines)) - top + 1)
-    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-    return {"n": len(kept), "px": round(max(px), 1) if px else 0.0,
-            "sharp": round(float(cv2.Laplacian(gray, cv2.CV_64F).var()), 1)}
+    return {"n": len(kept), "px": round(max(px), 1) if px else 0.0}
+
+
+def select_shot(seg, video, led: dict, num: str, vid: str, cv2) -> dict:
+    """One downloaded video -> {width, height, sharp_floor, frames} for one shot; writes the kept frames."""
+    out = {"width": video.width, "height": video.height}
+    cap = cv2.VideoCapture(str(video.path))
+    plan = slices(led["start"], led["end"])
+    grabbed = []                                 # per slice: [(t, bgr, rgb, sharpness)]
+    for _a, _b, times in plan:
+        cands = []
+        for t in times:
+            cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
+            ok, bgr = cap.read()
+            if ok:
+                rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+                cands.append((t, bgr, rgb, sharpness(rgb)))
+        grabbed.append(cands)
+    cap.release()
+    all_sharp = [c[3] for cands in grabbed for c in cands]
+    floor = SHARP_FLOOR * float(np.median(all_sharp)) if all_sharp else 0.0
+    out["sharp_floor"] = round(floor, 1)
+    kept = []
+    for (a, b, _), cands in zip(plan, grabbed):
+        if not cands:
+            continue
+        ok_c = [c for c in cands if c[3] >= floor]
+        below = not ok_c
+        if below:                                # all blurry: the sharpest stands in
+            ok_c = [max(cands, key=lambda c: c[3])]
+        scored = {c[0]: score(seg, c[2]) for c in ok_c}
+        best = max(ok_c, key=lambda c: (scored[c[0]]["n"], scored[c[0]]["px"], c[3]))
+        picked = scored[best[0]]["n"] > 0
+        if not picked:                           # fallback: the slice's centre
+            best = min(ok_c, key=lambda c: abs(c[0] - (a + b) / 2))
+        kept.append((best[1], {
+            "slice": [round(a, 3), round(b, 3)], "t": round(best[0], 3), "picked": picked,
+            "below_floor": below, "n_in_water": scored[best[0]]["n"],
+            "max_visible_px": scored[best[0]]["px"], "sharpness": best[3],
+            "candidates": [{"t": round(c[0], 3), "sharp": c[3], "floor_ok": c[3] >= floor,
+                            **scored.get(c[0], {})} for c in cands]}))
+    frames = []
+    for j, (bgr, info) in enumerate(kept):
+        name = f"{num}_{j}{FRAME_EXT}"
+        dest = SEL_DIR / vid / name
+        dest.parent.mkdir(exist_ok=True)
+        tmp = dest.with_suffix(".tmp" + FRAME_EXT)
+        cv2.imwrite(str(tmp), bgr)
+        tmp.replace(dest)
+        frames.append({"j": j, "file": name, **info})
+    out["frames"] = frames
+    return out
 
 
 def main() -> int:
@@ -183,48 +256,26 @@ def main() -> int:
                 time.sleep(wait)
             last = time.monotonic()
             t0 = time.time()
-            try:
-                with downloaded(vid) as video:
-                    row.update(width=video.width, height=video.height)
-                    cap = cv2.VideoCapture(str(video.path))
-                    kept = []
-                    for j, (a, b, times) in enumerate(slices(led["start"], led["end"])):
-                        cands = []
-                        for t in times:
-                            cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
-                            ok, bgr = cap.read()
-                            if ok:
-                                rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-                                cands.append((t, bgr, score(seg, rgb)))
-                        if not cands:
-                            continue
-                        best = max(cands, key=lambda c: (c[2]["n"], c[2]["px"], c[2]["sharp"]))
-                        picked = best[2]["n"] > 0
-                        if not picked:                   # fallback: the slice's centre
-                            best = min(cands, key=lambda c: abs(c[0] - (a + b) / 2))
-                        kept.append((best[1], {
-                            "slice": [round(a, 3), round(b, 3)], "t": round(best[0], 3), "picked": picked,
-                            "n_in_water": best[2]["n"], "max_visible_px": best[2]["px"],
-                            "sharpness": best[2]["sharp"],
-                            "candidates": [{"t": round(t, 3), **s} for t, _, s in cands]}))
-                    cap.release()
-                    frames = []
-                    for j, (bgr, info) in enumerate(kept):
-                        dest = SEL_DIR / vid / f"{num}_{j}.jpg"
-                        dest.parent.mkdir(exist_ok=True)
-                        tmp = dest.with_suffix(".tmp.jpg")
-                        cv2.imwrite(str(tmp), bgr, [cv2.IMWRITE_JPEG_QUALITY, 92])
-                        tmp.replace(dest)
-                        frames.append({"j": j, **info})
-                    row["frames"] = frames
-            except NeedsCookies as exc:
-                print(f"  {vid}: blocked ({exc}); stopping, re-run later", flush=True)
-                return EXIT_BLOCKED
-            except DownloadError as exc:
-                if "HTTP Error 403" in str(exc):
-                    print(f"  {vid}: 403 ({exc}); stopping, re-run later", flush=True)
+            for attempt in range(1, TRANSIENT_TRIES + 1):
+                try:
+                    with downloaded(vid) as video:
+                        row.update(select_shot(seg, video, led, num, vid, cv2))
+                    break
+                except NeedsCookies as exc:
+                    print(f"  {vid}: blocked ({exc}); stopping, re-run later", flush=True)
                     return EXIT_BLOCKED
-                row["error"] = f"{type(exc).__name__}: {exc}"      # gone / private: recorded, not retried
+                except DownloadError as exc:
+                    if "HTTP Error 403" in str(exc):
+                        print(f"  {vid}: 403 ({exc}); stopping, re-run later", flush=True)
+                        return EXIT_BLOCKED
+                    row["error"] = f"{type(exc).__name__}: {exc}"      # gone / private: recorded, not retried
+                    break
+                except Exception as exc:  # noqa: BLE001 -- e.g. subprocess.TimeoutExpired from the PO-token helper
+                    print(f"  {vid}: {type(exc).__name__} (try {attempt}/{TRANSIENT_TRIES}): {str(exc)[:200]}",
+                          flush=True)
+                    if attempt == TRANSIENT_TRIES:
+                        return EXIT_TRANSIENT
+                    time.sleep(TRANSIENT_WAIT_S)
             row["seconds"] = round(time.time() - t0, 1)
             row["at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
             fh.write(json.dumps(row) + "\n")
