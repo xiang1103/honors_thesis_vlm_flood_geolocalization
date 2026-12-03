@@ -336,6 +336,8 @@ image_review_web/  + image_review_server.py   news review site (human + model)  
 data_view_web/    + data_view_server.py     data_view, read-only, two tabs    :8768
                                                /: MyCoast photos (app.js)
                                                /videos.html: valid flood videos -- shots + depth C1-C5 + social-view + depth test-set marks (videos.js)
+                                               /depth_test.html: LOCAL ONLY, geometry routes on the depth test set (depth_test.js;
+                                               data from depth_detection/site_view.py; not exported)
 export_site.py    static copy of data_view for hosting -> site_build/ (gitignored)
 make_metadata.py  writes data/news/meta_data.json (news dataset snapshot)
 make_mycoast_metadata.py  writes data/mycoast_meta_data.json (MyCoast snapshot)

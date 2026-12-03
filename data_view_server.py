@@ -6,6 +6,9 @@
              Images are never downloaded by Python; the browser loads the remote
              URLs directly, a thumbnail first, falling back to the original.
 
+/depth_test.html  LOCAL ONLY (not exported): the 400-shot depth test set, every geometry
+             route's answer per shot and frame, overlays; reads geometry_testset/site_view.json.
+
 /videos.html Flood videos: every scanned video with at least one flood shot that
              was not judged AI-generated (is_valid_flood). Joins the shot scan's
              ledger (``scrape_data/youtube_shot_scan/``, written by
@@ -51,6 +54,11 @@ DEFAULT_SOCIAL = PROJECT_DIR / "data" / "youtube_social_shots.json"
 #: The water-depth TEST SET shortlist (depth_test_shortlist.py): the
 #: high-quality shots picked for testing depth. Optional; missing = none marked.
 DEFAULT_TESTSET = PROJECT_DIR / "scrape_data" / "experiments" / "flood_depth" / "depth_test" / "shortlist.json"
+#: Geometry depth on the test set (flood_depth_experiments/depth_detection/site_view.py):
+#: /depth_test.html, LOCAL ONLY -- export_site.py does not copy the page or its images.
+DEFAULT_GEO_TESTSET = PROJECT_DIR / "scrape_data" / "experiments" / "flood_depth" / "geometry_testset"
+GEO_IMAGE_DIRS = {"overlays": "overlays_native", "crops": "crops_native"}
+GEO_IMAGE_RE = re.compile(r"^[A-Za-z0-9_-]{11}_shot\d{3}_\d+(_\d+)?\.jpg$")
 DEPTH_CODE = PROJECT_DIR / "flood_depth_experiments" / "flood_depth"
 DEPTH_CONDS = ["C1", "C2", "C3", "C4", "C5"]
 DEPTH_KEY_FRAME = 1     # depth_review.KEY: the frame C1, C3, C4 and C5 were shown
@@ -541,6 +549,22 @@ def make_handler(catalog: dict, videos: FloodVideoCatalog):
             if path in ("/api/videos", "/api/videos.json"):
                 self._send(videos.payload(), "application/json; charset=utf-8")
                 return
+            if path in ("/api/depth_test", "/api/depth_test.json"):
+                f = DEFAULT_GEO_TESTSET / "site_view.json"
+                if f.is_file():
+                    self._send(f.read_bytes(), "application/json; charset=utf-8")
+                else:
+                    self.send_error(404, "run flood_depth_experiments/depth_detection/site_view.py")
+                return
+            if path.startswith("/geo/"):
+                parts = path.split("/")
+                # Only /geo/<overlays|crops>/<video>_shotNNN_<j>[_<k>].jpg from the test-set folder.
+                if (len(parts) == 4 and parts[2] in GEO_IMAGE_DIRS and GEO_IMAGE_RE.match(parts[3])
+                        and (DEFAULT_GEO_TESTSET / GEO_IMAGE_DIRS[parts[2]] / parts[3]).is_file()):
+                    self._send((DEFAULT_GEO_TESTSET / GEO_IMAGE_DIRS[parts[2]] / parts[3]).read_bytes(), "image/jpeg")
+                else:
+                    self.send_error(404)
+                return
             if path.startswith("/frames/"):
                 parts = path.split("/")
                 # Only <11-char id>/<frame name>: nothing else in the folder is served.
@@ -610,6 +634,7 @@ def main() -> None:
           f"http://{args.host}:{args.port}", flush=True)
     print(f"Flood videos: http://{args.host}:{args.port}/videos.html "
           f"(reads {args.shots} and {args.depth})", flush=True)
+    print(f"Depth test set (geometry, local only): http://{args.host}:{args.port}/depth_test.html", flush=True)
     print("Press Ctrl+C to stop.", flush=True)
     try:
         server.serve_forever()

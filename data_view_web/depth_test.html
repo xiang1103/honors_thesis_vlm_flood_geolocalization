@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Geometry water-depth routes on the 400-shot depth test set (local only)">
+    <meta name="color-scheme" content="dark">
+    <title>Depth test set</title>
+    <link rel="stylesheet" href="/shared/styles.css">
+    <link rel="stylesheet" href="gis.css">
+    <link rel="stylesheet" href="depth_test.css">
+  </head>
+  <body>
+    <header class="site-header">
+      <nav class="site-nav" aria-label="Dataset pages">
+        <a href="/">MyCoast photos</a>
+        <a href="/videos.html">Flood videos</a>
+        <a href="/depth_test.html" aria-current="page">Depth test set</a>
+      </nav>
+      <div class="header-copy">
+        <p class="eyebrow">Water depth from geometry · MoGe-2 + SAM 3 · local only</p>
+        <h1>Depth test set</h1>
+        <p id="summary" class="lede" aria-live="polite">Loading…</p>
+        <p class="browser-note">Every route's answer, side by side, for the 400 test-set shots (three native-resolution
+          frames each). <b>No answer has been checked against ground truth</b>: they are shown for people who know
+          flooding to judge. Each overlay shows SAM 3's masks (water blue, dry ground green, objects orange) and, for
+          routes B / V, every object's box from its top to its waterline, numbered as in the objects table.</p>
+        <dl id="routeLegend" class="route-legend"></dl>
+      </div>
+    </header>
+
+    <main>
+      <section class="summary-panel" aria-label="Test-set summary">
+        <h2>Summary</h2>
+        <div class="table-wrap"><table id="routeTable" class="dt-table"></table></div>
+        <ul id="checks" class="checks"></ul>
+        <details>
+          <summary>Two routes on the same frame</summary>
+          <div class="table-wrap"><table id="pairTable" class="dt-table"></table></div>
+        </details>
+      </section>
+
+      <section class="control-panel" aria-label="Shot filters">
+        <div class="secondary-filters flood-video-filters">
+          <label>
+            <span>Waterline</span>
+            <select id="waterline">
+              <option value="mid">Mid-seam (default)</option>
+              <option value="edge">Image edge</option>
+            </select>
+          </label>
+          <label>
+            <span>Depth band (shortlist)</span>
+            <select id="band"><option value="all">All bands</option></select>
+          </label>
+          <label>
+            <span>Route</span>
+            <select id="routeFilter"><option value="all">Any</option></select>
+          </label>
+          <label>
+            <span>Sort</span>
+            <select id="sortOrder">
+              <option value="id">Shot id</option>
+              <option value="b_desc">Route B, deepest first</option>
+              <option value="b_asc">Route B, shallowest first</option>
+              <option value="br">Largest gap, B vs R</option>
+              <option value="bv">Largest gap, B vs V</option>
+              <option value="bbs">Largest gap, B vs BS</option>
+              <option value="routes">Most routes answering</option>
+            </select>
+          </label>
+          <label>
+            <span>Search</span>
+            <input id="search" type="search" placeholder="shot or video id" autocomplete="off">
+          </label>
+          <label class="check-label">
+            <input id="showVlm" type="checkbox">
+            <span>Show the VLM's direct answers (C1–C5)</span>
+          </label>
+        </div>
+      </section>
+
+      <section class="results-heading" aria-live="polite">
+        <p id="resultCount">Loading…</p>
+      </section>
+
+      <section id="shotList" class="dt-shots" aria-label="Test-set shots"></section>
+      <section id="emptyState" class="empty-state" hidden>
+        <h2>No shots match these filters</h2>
+      </section>
+
+      <nav class="pagination" aria-label="Results pages">
+        <button id="previousPage" type="button">← Previous</button>
+        <span id="paginationStatus"></span>
+        <button id="nextPage" type="button">Next →</button>
+      </nav>
+    </main>
+    <script src="depth_test.js"></script>
+  </body>
+</html>

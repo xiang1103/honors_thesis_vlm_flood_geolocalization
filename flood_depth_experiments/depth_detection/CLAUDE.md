@@ -55,6 +55,7 @@ python3 flood_depth_experiments/depth_detection/geometry_depth.py     # 1. MoGe 
 python3 flood_depth_experiments/depth_detection/object_sizes.py       # 2. VLM: two questions per object (GPU, ~15 min load)
 python3 flood_depth_experiments/depth_detection/geometry_depth.py --summary   # 3. re-score, no GPU
 python3 flood_depth_experiments/depth_detection/make_report.py        # 4. report.html, no GPU
+python3 flood_depth_experiments/depth_detection/site_view.py          # 5. test set: data for data_view's /depth_test.html
 cd scrape_data/experiments/flood_depth/geometry && python3 -m http.server 8770 --bind 127.0.0.1   # view
 python3 flood_depth_experiments/depth_detection/calibrate_dry.py --summary     # dry-scene size calibration
 ```
@@ -67,6 +68,7 @@ python3 flood_depth_experiments/depth_detection/calibrate_dry.py --summary     #
 | `object_sizes.py` | VLM per object: free (what, top visible, height) and table (which entry, whole table, no phrase) |
 | `calibrate_dry.py` | measures known-size objects on non-flood frames: MoGe scale and mask error. `--depth-model depthpro|unidepth` re-measures the moge2 run's frames with another depth model (`calibration/<model>/`), `--compare` puts them side by side; `--native N` re-grabs N of those frames at native resolution (temp download) and does the same in `calibration/native/` (2026-11-18: MoGe-2 tightest; Depth Pro ~0.5x even at 720p; UniDepth ~ MoGe on native); `--zoom` re-segments each instance on a crop (`Segmenter.zoom`) and measures both masks, paired: barely helps, not in the pipeline) |
 | `make_report.py` | the local viewer page |
+| `site_view.py` | test set only: every route's answer per shot / frame / object, both waterlines, + the summaries' checks -> `geometry_testset/site_view.json`, read by data_view's **/depth_test.html** (`data_view_server.py`, overlays + crops served from `geometry_testset/`). Local only (owner, 2026-12-03): `export_site.py` does not copy the page. Re-run after every `--summary` |
 | `slice_frames.py` | frames picked by content (owner, 2026-12-02): the shot cut into ~1 s slices (5-8; 3-4 for shots under 5 s), 3-8 candidates per slice, SAM 3 keeps the one with the most objects routes B / V can measure (same test, `wet_columns`), else the slice's centre (`picked: false`). Video downloaded to a temp dir, deleted. Output `geometry/slices/` + `selection.jsonl`; then steps 1-4 with `GEO_FRAMES=slices` (own config; `summary_slices.json`, `report_slices.html`). Frames per shot vary: every reader uses `len(frame_paths(shot))`, never a fixed 3. Results: doc, "Frames picked per time slice" |
 | `native_frames.py` | re-grabs the pilot's frames at native resolution (<= 720p; video downloaded to a temp dir, deleted) into `geometry/native/`; run it first for new shots. **Native is the default** (`DEFAULT_FRAMES`, 2026-11-14); `GEO_FRAMES=scan` runs steps 1-4 on the 320-px scan frames (own config, `report_scan.html`, `summary_scan.json`) |
 
