@@ -20,6 +20,13 @@
              Frames are the scan's own small JPEGs, served from the ledger folder;
              the player is YouTube's embed.
 
+/annotate.html  Depth annotation: the social-media-view flood shots
+             (``data/youtube_social_shots.json``) for people to label with a water
+             depth in cm. Labels are SHARED: GET/POST /api/labels. Here they live in
+             ``scrape_data/annotate/`` (LabelStore); on the published site the same
+             API is a Vercel Function (``data_view_web/functions/labels.js``) over
+             Upstash Redis. Both validate with the same rules (clean_label).
+
     python3 data_view_server.py              # http://127.0.0.1:8768
 
 The site is read-only: the review decisions it once stored in the browser were
@@ -34,6 +41,7 @@ import argparse
 import errno
 import hashlib
 import json
+import os
 import re
 import threading
 from collections import Counter
@@ -59,6 +67,9 @@ DEFAULT_TESTSET = PROJECT_DIR / "scrape_data" / "experiments" / "flood_depth" / 
 DEFAULT_GEO_TESTSET = PROJECT_DIR / "scrape_data" / "experiments" / "flood_depth" / "geometry_testset"
 GEO_IMAGE_DIRS = {"overlays": "overlays_native", "crops": "crops_native"}
 GEO_IMAGE_RE = re.compile(r"^[A-Za-z0-9_-]{11}_shot\d{3}_\d+(_\d+)?\.jpg$")
+#: Depth annotations made on /annotate.html when the site runs locally. The
+#: published site keeps them in Upstash Redis instead (functions/labels.js).
+DEFAULT_LABELS_DIR = PROJECT_DIR / "scrape_data" / "annotate"
 DEPTH_CODE = PROJECT_DIR / "flood_depth_experiments" / "flood_depth"
 DEPTH_CONDS = ["C1", "C2", "C3", "C4", "C5"]
 DEPTH_KEY_FRAME = 1     # depth_review.KEY: the frame C1, C3, C4 and C5 were shown
@@ -496,6 +507,103 @@ def load_flood_video_catalog(shot_catalog: dict, depth_catalog: dict, videos_by_
     }
 
 
+# -- depth annotation (/annotate.html) ---------------------------------------
+# The label rules below are mirrored in data_view_web/functions/labels.js,
+# the published site's copy of /api/labels: change both together.
+SHOT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}:shot\d{3}$")
+LABEL_KINDS = {"depth", "cant_tell", "no_water"}
+MAX_DEPTH_CM = 500
+MAX_NOTE = 500
+MAX_NAME = 40
+
+
+def clean_label(body: dict) -> tuple[str, dict | None, str]:
+    """(shot_id, label or None to clear it, annotator) from a POST body, or
+    ValueError. A label is {kind, low_cm, high_cm, note}: kind "depth" needs
+    0 <= low_cm <= high_cm <= MAX_DEPTH_CM (equal = a single value); the other
+    kinds carry no numbers."""
+    if not isinstance(body, dict):
+        raise ValueError("body must be a JSON object")
+    shot_id = body.get("shot_id")
+    if not isinstance(shot_id, str) or not SHOT_ID_RE.match(shot_id):
+        raise ValueError("bad shot_id")
+    annotator = body.get("annotator")
+    if not isinstance(annotator, str) or not annotator.strip() or len(annotator.strip()) > MAX_NAME:
+        raise ValueError(f"annotator must be 1-{MAX_NAME} characters")
+    annotator = annotator.strip()
+    raw = body.get("label")
+    if raw is None:
+        return shot_id, None, annotator
+    if not isinstance(raw, dict) or raw.get("kind") not in LABEL_KINDS:
+        raise ValueError(f"label.kind must be one of {sorted(LABEL_KINDS)}")
+    note = raw.get("note") or ""
+    if not isinstance(note, str) or len(note) > MAX_NOTE:
+        raise ValueError(f"note must be text, at most {MAX_NOTE} characters")
+    label = {"kind": raw["kind"], "low_cm": None, "high_cm": None, "note": note.strip()}
+    if raw["kind"] == "depth":
+        low, high = raw.get("low_cm"), raw.get("high_cm")
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (low, high)) \
+                or not 0 <= low <= high <= MAX_DEPTH_CM:
+            raise ValueError(f"depth needs 0 <= low_cm <= high_cm <= {MAX_DEPTH_CM}")
+        label["low_cm"], label["high_cm"] = low, high
+    return shot_id, label, annotator
+
+
+class LabelStore:
+    """/api/labels for the LOCAL site: shot_id -> label in one JSON file
+    (atomic rewrite), every change also appended to a log. Last write wins,
+    as on the published site."""
+
+    def __init__(self, folder: Path):
+        self.file = folder / "depth_labels.json"
+        self.log = folder / "depth_labels_log.jsonl"
+        self._lock = threading.Lock()
+
+    def _read(self) -> dict:
+        return json.loads(self.file.read_text(encoding="utf-8")) if self.file.is_file() else {}
+
+    def payload(self) -> bytes:
+        with self._lock:
+            return json.dumps({"labels": self._read()}, ensure_ascii=False).encode("utf-8")
+
+    def apply(self, body: dict) -> dict | None:
+        shot_id, label, annotator = clean_label(body)
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        stored = {**label, "annotator": annotator, "at": now} if label else None
+        with self._lock:
+            labels = self._read()
+            if stored:
+                labels[shot_id] = stored
+            else:
+                labels.pop(shot_id, None)
+            self.file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.file.with_name(self.file.name + ".tmp")
+            with open(tmp, "w", encoding="utf-8") as handle:
+                json.dump(labels, handle, ensure_ascii=False, indent=1)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp, self.file)
+            with open(self.log, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps({"shot_id": shot_id, "label": stored, "annotator": annotator,
+                                         "at": now}, ensure_ascii=False) + "\n")
+        return stored
+
+
+#: What annotate.js reads per shot; the rest of the social-view row stays home.
+ANNOTATE_KEYS = ["shot_id", "video_id", "shot", "start_s", "end_s", "frame_times_s",
+                 "orientation", "in_ny", "in_nyc", "published_utc"]
+
+
+def load_annotate_shots(social_file: Path, frames_dir: Path) -> dict:
+    """/api/annotate_shots: the social-media-view flood shots, the set people
+    label with a depth. `has_frames` = the scan kept this video's stills."""
+    rows = json.loads(social_file.read_text(encoding="utf-8")) if social_file.is_file() else []
+    with_frames = {vid for vid in {r["video_id"] for r in rows} if (frames_dir / vid).is_dir()}
+    shots = [{**{k: r.get(k) for k in ANNOTATE_KEYS}, "has_frames": r["video_id"] in with_frames}
+             for r in rows]
+    return {"shots": shots, "summary": {"shots": len(shots), "videos": len({s["video_id"] for s in shots})}}
+
+
 class FloodVideoCatalog:
     """The Videos tab's payload, rebuilt only when the scan ledger or the
     depth run changes, so a reload during a running scan shows new videos
@@ -532,9 +640,14 @@ class FloodVideoCatalog:
             return self._payload
 
 
-def make_handler(catalog: dict, videos: FloodVideoCatalog):
+def make_handler(catalog: dict, videos: FloodVideoCatalog, labels: LabelStore):
     payload = json.dumps(catalog, ensure_ascii=False).encode("utf-8")
     frames_dir = videos.shots_dir / "frames"
+    # Read once: the social-view file is regenerated weekly; restart to pick it up.
+    annotate = json.dumps(load_annotate_shots(videos.social_file, frames_dir),
+                          ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    # Locally the passcode is optional (the server listens on 127.0.0.1).
+    passcode = os.environ.get("ANNOTATE_PASSCODE", "")
 
     class ReviewHandler(SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
@@ -548,6 +661,12 @@ def make_handler(catalog: dict, videos: FloodVideoCatalog):
                 return
             if path in ("/api/videos", "/api/videos.json"):
                 self._send(videos.payload(), "application/json; charset=utf-8")
+                return
+            if path in ("/api/annotate_shots", "/api/annotate_shots.json"):
+                self._send(annotate, "application/json; charset=utf-8")
+                return
+            if path == "/api/labels":
+                self._send(labels.payload(), "application/json; charset=utf-8")
                 return
             if path in ("/api/depth_test", "/api/depth_test.json"):
                 f = DEFAULT_GEO_TESTSET / "site_view.json"
@@ -579,8 +698,26 @@ def make_handler(catalog: dict, videos: FloodVideoCatalog):
                 return
             super().do_GET()
 
-        def _send(self, body: bytes, content_type: str) -> None:
-            self.send_response(200)
+        def do_POST(self):  # noqa: N802 - stdlib handler API
+            if self.path.split("?", 1)[0] != "/api/labels":
+                self.send_error(404)
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if not 0 < length <= 4096:
+                    raise ValueError("body must be 1-4096 bytes")
+                body = json.loads(self.rfile.read(length))
+                if passcode and (not isinstance(body, dict) or body.get("passcode") != passcode):
+                    self._send(b'{"error":"wrong passcode"}', "application/json", 401)
+                    return
+                stored = labels.apply(body)
+            except (ValueError, json.JSONDecodeError) as exc:
+                self._send(json.dumps({"error": str(exc)}).encode(), "application/json", 400)
+                return
+            self._send(json.dumps({"ok": True, "label": stored}).encode(), "application/json")
+
+        def _send(self, body: bytes, content_type: str, status: int = 200) -> None:
+            self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -607,6 +744,10 @@ def main() -> None:
                         help="shot-scan ledger folder (optional; default %(default)s)")
     parser.add_argument("--depth", type=Path, default=DEFAULT_DEPTH,
                         help="flood-depth run folder (optional; default %(default)s)")
+    parser.add_argument("--social", type=Path, default=DEFAULT_SOCIAL,
+                        help="social-media-view shots: marks on /videos.html, the set on /annotate.html")
+    parser.add_argument("--labels-dir", type=Path, default=DEFAULT_LABELS_DIR,
+                        help="where /annotate.html's labels are kept locally (default %(default)s)")
     args = parser.parse_args()
 
     if not args.results.is_file():
@@ -619,10 +760,10 @@ def main() -> None:
             parser.error(f"Missing web asset: {required}")
 
     catalog = load_catalog(args.results)
-    videos = FloodVideoCatalog(args.shots, args.depth, load_video_catalog(args.videos))
+    videos = FloodVideoCatalog(args.shots, args.depth, load_video_catalog(args.videos), social_file=args.social)
     summary = catalog["summary"]
     try:
-        server = ThreadingHTTPServer((args.host, args.port), make_handler(catalog, videos))
+        server = ThreadingHTTPServer((args.host, args.port), make_handler(catalog, videos, LabelStore(args.labels_dir)))
     except OSError as exc:
         if exc.errno == errno.EADDRINUSE:
             parser.error(
@@ -634,6 +775,8 @@ def main() -> None:
           f"http://{args.host}:{args.port}", flush=True)
     print(f"Flood videos: http://{args.host}:{args.port}/videos.html "
           f"(reads {args.shots} and {args.depth})", flush=True)
+    print(f"Depth annotation: http://{args.host}:{args.port}/annotate.html "
+          f"(labels in {args.labels_dir})", flush=True)
     print(f"Depth test set (geometry, local only): http://{args.host}:{args.port}/depth_test.html", flush=True)
     print("Press Ctrl+C to stop.", flush=True)
     try:

@@ -1,0 +1,70 @@
+/* /annotate.html only; shared look from /shared/styles.css and gis.css. */
+:root { --cant: #f0c96a; --nowater: #9cb2c1; }
+
+.identity { display: flex; align-items: center; gap: 12px; margin: 12px 0 0; color: var(--muted); }
+.identity button { padding: 6px 10px; }
+
+.annotate-filters { grid-template-columns: repeat(4, minmax(130px, 1fr)) minmax(170px, 1.3fr) auto; }
+.export-buttons { display: grid; gap: 6px; }
+.export-buttons > span { color: var(--muted); font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+.export-buttons div { display: flex; gap: 6px; }
+.export-buttons button { padding: 9px 12px; }
+
+.annotate-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.annotate-card.unlabelled { border-top: 3px solid var(--line); }
+.annotate-card.kind-depth { border-top: 3px solid var(--yes); }
+.annotate-card.kind-cant_tell { border-top: 3px solid var(--cant); }
+.annotate-card.kind-no_water { border-top: 3px solid var(--nowater); }
+.annotate-thumb { position: relative; }
+.annotate-thumb .duration {
+  position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 4px;
+  background: rgba(0, 0, 0, 0.75); color: var(--text); font-size: 0.75rem;
+}
+.badge.label-badge { color: var(--muted); }
+.badge.label-badge.kind-depth { color: #04130d; background: var(--yes); border-color: var(--yes); }
+.badge.label-badge.kind-cant_tell { color: #1d1403; background: var(--cant); border-color: var(--cant); }
+.badge.label-badge.kind-no_water { color: #07111a; background: var(--nowater); border-color: var(--nowater); }
+.badge.nyc { color: var(--blue); }
+
+.annotate-viewer { width: min(1400px, calc(100vw - 32px)); height: calc(100vh - 32px); }
+.annotate-viewer .viewer-layout { grid-template-columns: minmax(0, 1.7fr) minmax(320px, 0.8fr); }
+.annotate-media { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+.annotate-media .player-frame { width: min(100%, 860px); margin: 0 auto; }
+.annotate-frames { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.annotate-frame { position: relative; display: block; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #000; aspect-ratio: 16 / 9; }
+.annotate-frame img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.annotate-frame:hover { border-color: var(--blue); }
+.annotate-frame .frame-time {
+  position: absolute; left: 4px; bottom: 4px; padding: 0 5px; border-radius: 4px;
+  background: rgba(0, 0, 0, 0.75); color: var(--text); font-size: 0.7rem;
+}
+.annotate-frame .no-frame { display: grid; place-items: center; height: 100%; color: var(--muted); }
+
+.current-label { padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); }
+.current-label.kind-depth { border-color: var(--yes); color: var(--text); }
+.current-label.kind-cant_tell { border-color: var(--cant); color: var(--text); }
+.current-label.kind-no_water { border-color: var(--nowater); color: var(--text); }
+
+.label-form { display: grid; gap: 8px; margin: 16px 0 18px; }
+.label-form label { color: var(--muted); font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+.label-form input { font-size: 1.05rem; }
+#depthInput { font-size: 1.4rem; }
+.reference-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+.reference-chips button { padding: 3px 8px; font-size: 0.75rem; border-radius: 999px; }
+.label-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+.label-actions button { padding: 10px; }
+.label-actions .primary, .identity-dialog .primary { grid-column: 1 / -1; color: #04130d; background: var(--yes); border-color: var(--yes); font-weight: 800; }
+.label-actions .danger { color: var(--no); }
+.form-status { min-height: 1.3em; margin: 0; color: var(--amber); }
+
+.identity-dialog { width: min(420px, calc(100vw - 32px)); padding: 24px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); }
+.identity-dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
+.identity-dialog form { display: grid; gap: 8px; }
+.identity-dialog h2 { margin: 0; }
+.identity-dialog p { margin: 0 0 6px; color: var(--muted); }
+.identity-dialog button { margin-top: 8px; padding: 10px; }
+
+@media (max-width: 900px) {
+  .annotate-viewer .viewer-layout { grid-template-columns: 1fr; overflow-y: auto; }
+  .annotate-filters { grid-template-columns: 1fr 1fr; }
+}
