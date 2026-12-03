@@ -7,6 +7,9 @@ const OBJECT_ROUTES = ["B", "V", "BU", "VU", "R", "BS"];
 const VLM_CONDS = ["C1", "C2", "C3", "C4", "C5"];
 const state = { data: null, page: 0, list: [] };
 const $ = (id) => document.getElementById(id);
+// Header names: which depth model a route reads its distances from.
+const ROUTE_NAMES = { B: "B (MoGe)", V: "V (MoGe)", BU: "BU (UniDepth)", VU: "VU (UniDepth)" };
+const rname = (r) => ROUTE_NAMES[r] || r;
 
 function node(tag, cls, text) {
   const el = document.createElement(tag);
@@ -40,7 +43,7 @@ function renderLegend() {
   const dl = $("routeLegend");
   dl.replaceChildren();
   for (const r of state.data.routes) {
-    dl.append(node("dt", "", r), node("dd", "", state.data.route_labels[r] || ""));
+    dl.append(node("dt", "", rname(r)), node("dd", "", state.data.route_labels[r] || ""));
   }
 }
 
@@ -61,7 +64,7 @@ function renderSummary() {
     const reasons = Object.entries(v.abstain_reasons || {}).filter(([k]) => k !== "answered")
       .sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${reason(k)} (${n})`).join("; ");
     const row = node("tr");
-    row.append(node("td", "", r), node("td", "num", `${v.frames_answered} (${Math.round(100 * v.frames_answered_share)}%)`),
+    row.append(node("td", "", rname(r)), node("td", "num", `${v.frames_answered} (${Math.round(100 * v.frames_answered_share)}%)`),
       node("td", "num", v.shots_with_answer), node("td", "num", v.shots_all_3_answered),
       node("td", "num", fmt(v.within_shot_spread_cm && v.within_shot_spread_cm.geometry_median)));
     if (showVlm()) row.append(node("td", "num", fmt(v.geometry_minus_vlm_cm && v.geometry_minus_vlm_cm.C4_median)));
@@ -76,7 +79,7 @@ function renderSummary() {
   p.append(ph);
   for (const [k, d] of Object.entries(s.route_differences_cm || {})) {
     const row = node("tr");
-    row.append(node("td", "", k.replace("_minus_", " − ")), node("td", "num", d.n_frames),
+    row.append(node("td", "", k.split("_minus_").map(rname).join(" − ")), node("td", "num", d.n_frames),
       node("td", "num", fmt(d.median)), node("td", "num", fmt(d.abs_median)));
     p.append(row);
   }
@@ -123,7 +126,7 @@ function fillOptions() {
   const bands = [...new Set(state.data.shots.map((s) => s.band).filter(Boolean))].sort();
   for (const b of bands) $("band").append(new Option(b, b));
   for (const r of state.data.routes) {
-    $("routeFilter").append(new Option(`route ${r} answers`, "y:" + r), new Option(`route ${r} gives no answer`, "n:" + r));
+    $("routeFilter").append(new Option(`route ${rname(r)} answers`, "y:" + r), new Option(`route ${rname(r)} gives no answer`, "n:" + r));
   }
   $("routeFilter").append(new Option("B and R both answer", "both:B:R"), new Option("B and BS both answer", "both:B:BS"));
 }
@@ -202,7 +205,7 @@ function frameBlock(s, f) {
   const routes = f[wl()].routes;
   for (const r of state.data.routes) {
     const row = node("tr");
-    row.append(node("td", "", r), answerCell(routes[r]));
+    row.append(node("td", "", rname(r)), answerCell(routes[r]));
     t.append(row);
   }
   if (showVlm() && s.vlm.C1) {
@@ -223,7 +226,7 @@ function objectsTable(s) {
   const wrap = node("div", "table-wrap");
   const t = node("table", "dt-table");
   const hr = node("tr");
-  ["frame", "#", "", "SAM 3 phrase", "VLM: what it is", "table entry → top cm", "visible cm", ...OBJECT_ROUTES]
+  ["frame", "#", "", "SAM 3 phrase", "VLM: what it is", "table entry → top cm", "visible cm (MoGe)", ...OBJECT_ROUTES.map(rname)]
     .forEach((h, i) => hr.append(node("th", i >= 6 ? "num" : "", h)));
   t.append(hr);
   const [vid, num] = s.id.split(":");
@@ -269,7 +272,7 @@ function shotCard(s) {
   for (const r of state.data.routes) {
     const v = shotAns(s, r);
     const c = node("span", "dt-chip" + (v === null ? " none" : ""));
-    c.append(node("b", "", r), v === null ? "–" : `${fmt(v)}`);
+    c.append(node("b", "", rname(r)), v === null ? "–" : `${fmt(v)}`);
     chips.append(c);
   }
   card.append(chips);
