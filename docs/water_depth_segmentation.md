@@ -1011,6 +1011,48 @@ Open: score by the single best object instead of the count (may undo V's extra
 disagreement); whether to make `slices` the default and run it on the test set
 (`GEO_SET=testset` works with it unchanged).
 
+### The 400-shot test set (2026-12-03)
+
+Every step on the depth TEST SET shortlist (`GEO_SET=testset`, `geometry_testset/`, config
+`geo:692ccc73`, native frames; 400 videos downloaded, 399 shots / 1,197 frames after the scene
+filter). Same code and thresholds as the pilot; nothing tuned on these shots.
+
+| route | frames answered (of 1,197) | shots (of 399) | within-shot spread, median | geometry - VLM C4, median | main reason for no answer |
+|---|---|---|---|---|---|
+| A | 18 | 16 | -- | -40.0 cm | no dry ground (524) |
+| B | 731 | 322 | 12.7 cm | -23.7 cm | no object in water (118) |
+| V | 501 | 273 | 14.5 cm | -23.0 cm | objects disagree (418) |
+| BU | 719 | 315 | 15.9 cm | -24.9 cm | no object in water (118) |
+| VU | 483 | 271 | 12.3 cm | -25.1 cm | objects disagree (428) |
+| R | 179 | 87 | 14.2 cm | -16.2 cm | no ruler (297) |
+| BS | 187 | 101 | 12.4 cm | -19.2 cm | no scale ruler (713) |
+
+The shortlist was picked for an everyday object in the water, so route B answers 61% of frames
+(pilot: 47 of 138).
+
+- **Rulers and MoGe's scale.** 325 frames hold a ruler (482 US plates, 8 EU plates, 53 stop
+  signs). The per-frame fix (true size / MoGe's size), q10-90: 0.72, 0.91, 1.01, 1.31, 2.51;
+  134 frames outside 0.8-1.25. The median frame needs no fix; the tails are wide.
+- **Two-ruler test.** 125 frames with two or more rulers, 726 ordered pairs. One ruler's fix
+  predicts the other's size, predicted / true q10-90: 0.70, 0.87, 1.00, 1.15, 1.43; within 10%
+  on 266 pairs (37%), within 25% on 478 (66%). So one fix per frame removes the shared part of
+  MoGe's error for about two pairs in three; the rest is local (per object) error the frame fix
+  cannot remove.
+- **Waterline.** Image edge found on 4,053 of 5,111 objects; edge - mid-seam q10-90 -3.5, -2.5,
+  -1.0, 0, 0 px; 2,945 inside the seam. Reading the edge (`report_edge.html`) changes route
+  counts by under 3% (B 731 -> 723, R 179 -> 173) and the B spread from 12.7 to 12.5 cm. Default
+  stays mid-seam.
+- **Weighted combine.** B: 731 frames weighted vs 563 with the plain median (multi-object frames
+  that the median abstained on now answer); where both answer (550) the answer moves 0.2 cm
+  median, >= 5 cm on 63. Frame +- quartiles: B 3.9 / 5.6 / 9.0 cm, BS 3.9 / 5.1 / 6.9, R 11.1 /
+  14.8 / 21.2.
+- **Vehicle type, second ask.** 1,787 vehicles; best type = table pick on 1,395 (78%); a second
+  choice on 1,555; "cannot tell" 0. The size range widened on 825; median object err 8.8 cm with
+  the table range alone, 11.0 cm with the types.
+
+Pages: `geometry_testset/report.html`, `report_edge.html` (local only). No answer checked
+against ground truth.
+
 ## Dry-scene calibration (2026-11-03)
 
 Question: can SAM 3 + MoGe-2 measure objects of known size correctly? Tested
