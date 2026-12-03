@@ -439,7 +439,10 @@ the Upstash pair from the Marketplace integration (`KV_REST_API_URL`/`_TOKEN` or
 `UPSTASH_REDIS_REST_URL`/`_TOKEN`). The label rules exist twice (`clean_label()` in the server,
 `cleanLabel()` in the function): change both. The page's player iframe sets
 `referrerpolicy="strict-origin-when-cross-origin"`: under the site-wide
-`no-referrer` YouTube answered Error 153. Export = the page's CSV/JSON buttons;
+`no-referrer` YouTube answered Error 153. It plays exact ranges by driving
+the player over YouTube's postMessage protocol (seekTo / pauseVideo; the
+iframe API script itself is blocked by `script-src 'self'`), because the
+embed's `start=`/`end=` take whole seconds; whole seconds are the fallback. Export = the page's CSV/JSON buttons;
 the labels are not in `data/` yet (a puller + metadata file is open work).
 
 `data_view_server.py` and `map_countries.py --serve` both default to :8768;

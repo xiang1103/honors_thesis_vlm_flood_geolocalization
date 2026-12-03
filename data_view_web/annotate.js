@@ -12,7 +12,8 @@ const PAGE_SIZE = 30;
 const POLL_MS = 20000;
 //: A random seed per browser, so different people start on different shots.
 const SEED_KEY = "flood-depth-annotate-seed-v1";
-const EMBED = "https://www.youtube-nocookie.com/embed/";
+const EMBED_ORIGIN = "https://www.youtube-nocookie.com";
+const EMBED = `${EMBED_ORIGIN}/embed/`;
 const KIND_TEXT = { cant_tell: "can't tell", no_water: "no water" };
 
 const state = {
@@ -232,14 +233,107 @@ function shotParts(shot) {
   return Array.from({ length: n }, (_, k) => [shot.start_s + k * step, shot.start_s + (k + 1) * step]);
 }
 
-/** Play [from, to] of the shot's video and stop there. Muted so the browser
- *  allows autoplay. The embed takes whole seconds: start rounds down, end up. */
+// -- player ------------------------------------------------------------------
+// The embed's start=/end= take whole seconds only, so a shot starting at 3.6 s
+// played from 3.0 s. Instead the page drives the player over YouTube's
+// postMessage protocol (what its iframe API script does; loading that script
+// is blocked by the site's script-src 'self'): seek to the exact start, play,
+// and pause at the exact end. If the player never answers, it falls back to
+// whole-second start=/end=.
+
+const player = {
+  videoId: "",
+  ready: false,
+  pending: null,      // [from, to] to play once the player is ready
+  stopAt: null,       // seconds: pause here
+  stopTimer: 0,
+  pollTimer: 0,
+  fallbackTimer: 0,
+};
+
+function command(func, args = []) {
+  if (ui.player.contentWindow) {
+    ui.player.contentWindow.postMessage(JSON.stringify({ event: "command", func, args }), EMBED_ORIGIN);
+  }
+}
+
+function startRange(from, to) {
+  clearTimeout(player.stopTimer);
+  player.stopAt = to;
+  command("mute");
+  command("seekTo", [from, true]);
+  command("playVideo");
+}
+
+/** Load the video (if not loaded) and play [from, to], stopping at `to`. */
 function playRange(shot, from, to, active) {
-  ui.player.src = `${EMBED}${shot.video_id}?start=${Math.floor(from)}&end=${Math.ceil(to)}`
-    + "&autoplay=1&mute=1&rel=0&modestbranding=1";
   for (const el of ui.viewer.querySelectorAll(".is-playing")) el.classList.remove("is-playing");
   if (active) active.classList.add("is-playing");
+  if (player.videoId === shot.video_id && player.ready) {
+    startRange(from, to);
+    return;
+  }
+  resetPlayer();
+  player.videoId = shot.video_id;
+  player.pending = [from, to];
+  ui.player.src = `${EMBED}${shot.video_id}?enablejsapi=1&origin=${encodeURIComponent(location.origin)}`
+    + `&start=${Math.floor(from)}&mute=1&rel=0&modestbranding=1&playsinline=1`;
+  // Ask the player to report its state; repeat until it answers.
+  player.pollTimer = setInterval(() => {
+    if (ui.player.contentWindow) {
+      ui.player.contentWindow.postMessage(JSON.stringify({ event: "listening", id: "annotate", channel: "widget" }),
+        EMBED_ORIGIN);
+    }
+  }, 250);
+  player.fallbackTimer = setTimeout(() => {
+    if (player.ready) return;
+    resetPlayer();
+    ui.player.src = `${EMBED}${shot.video_id}?start=${Math.floor(from)}&end=${Math.ceil(to)}`
+      + "&autoplay=1&mute=1&rel=0&modestbranding=1";
+  }, 8000);
 }
+
+function resetPlayer() {
+  clearInterval(player.pollTimer);
+  clearTimeout(player.fallbackTimer);
+  clearTimeout(player.stopTimer);
+  Object.assign(player, { videoId: "", ready: false, pending: null, stopAt: null });
+}
+
+window.addEventListener("message", (event) => {
+  if (event.origin !== EMBED_ORIGIN || event.source !== ui.player.contentWindow) return;
+  let data;
+  try {
+    data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+  } catch {
+    return;
+  }
+  if (!data || typeof data !== "object") return;
+  if (!player.ready && (data.event === "onReady" || data.event === "initialDelivery" || data.event === "infoDelivery")) {
+    player.ready = true;
+    clearInterval(player.pollTimer);
+    clearTimeout(player.fallbackTimer);
+    if (player.pending) startRange(...player.pending);
+    player.pending = null;
+  }
+  const info = data.info || {};
+  if (player.stopAt === null || typeof info.currentTime !== "number") return;
+  player.lastTime = info.currentTime;
+  // Reports come about every 0.25 s. The timer is armed only in the last
+  // 0.4 s, so a player running slower than the wall clock (a busy machine)
+  // cannot make it stop early.
+  clearTimeout(player.stopTimer);
+  const left = player.stopAt - info.currentTime;
+  if (left <= 0.05) {
+    command("pauseVideo");
+    player.stopAt = null;
+  } else if (left < 0.4 && (info.playerState === undefined || info.playerState === 1)) {
+    player.stopTimer = setTimeout(() => {
+      command("pauseVideo");
+      player.stopAt = null;
+    }, left * 1000);
+  }
+});
 
 function playShot(shot) {
   playRange(shot, shot.start_s, shot.end_s, ui.playWhole);
@@ -368,6 +462,7 @@ ui.previousShot.addEventListener("click", () => move(-1));
 ui.nextShot.addEventListener("click", () => move(1));
 ui.closeViewer.addEventListener("click", () => ui.viewer.close());
 ui.viewer.addEventListener("close", () => {
+  resetPlayer();
   ui.player.src = "about:blank";
   renderGrid();
 });
