@@ -12,6 +12,8 @@
 .annotate-card.kind-depth { border-top: 3px solid var(--yes); }
 .annotate-card.kind-cant_tell { border-top: 3px solid var(--cant); }
 .annotate-card.kind-no_water { border-top: 3px solid var(--nowater); }
+.annotate-card { cursor: pointer; }
+.annotate-card:hover { border-color: var(--blue); }
 .annotate-thumb { position: relative; }
 .annotate-thumb .duration {
   position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 4px;
@@ -27,15 +29,23 @@
 .annotate-viewer .viewer-layout { grid-template-columns: minmax(0, 1.7fr) minmax(320px, 0.8fr); }
 .annotate-media { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
 .annotate-media .player-frame { width: min(100%, 860px); margin: 0 auto; }
+.parts-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.parts-head .shot-help { margin: 0; }
+.part-whole { flex: none; padding: 8px 12px; border: 1px solid var(--line); border-radius: 9px; }
 .annotate-frames { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.annotate-frame { position: relative; display: block; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #000; aspect-ratio: 16 / 9; }
-.annotate-frame img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.annotate-frame:hover { border-color: var(--blue); }
-.annotate-frame .frame-time {
-  position: absolute; left: 4px; bottom: 4px; padding: 0 5px; border-radius: 4px;
-  background: rgba(0, 0, 0, 0.75); color: var(--text); font-size: 0.7rem;
+.annotate-frame { display: grid; gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); text-align: left; cursor: pointer; }
+.annotate-frame:hover, .annotate-frame:focus-visible { border-color: var(--blue); }
+.part-picture { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: 5px; overflow: hidden; background: #000; }
+.part-picture img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.part-picture .play-mark {
+  position: absolute; inset: 0; display: grid; place-items: center; font-size: 1.8rem;
+  color: var(--text); background: rgba(0, 0, 0, 0.35); opacity: 0; transition: opacity 0.15s;
 }
-.annotate-frame .no-frame { display: grid; place-items: center; height: 100%; color: var(--muted); }
+.annotate-frame:hover .play-mark, .annotate-frame:focus-visible .play-mark { opacity: 1; }
+.part-picture .no-frame { display: grid; place-items: center; height: 100%; color: var(--muted); }
+.part-time { font-size: 0.8rem; color: var(--muted); }
+.annotate-frame.is-playing, .part-whole.is-playing { border-color: var(--yes); box-shadow: 0 0 0 1px var(--yes); }
+.annotate-frame.is-playing .part-time { color: var(--yes); }
 
 .current-label { padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); }
 .current-label.kind-depth { border-color: var(--yes); color: var(--text); }

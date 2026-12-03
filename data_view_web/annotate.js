@@ -59,7 +59,7 @@ const ui = {
   clearLabel: $("#clearLabel"),
   formStatus: $("#formStatus"),
   viewerSourceLink: $("#viewerSourceLink"),
-  replay: $("#replay"),
+  playWhole: $("#playWhole"),
   previousShot: $("#previousShot"),
   nextShot: $("#nextShot"),
   viewerPosition: $("#viewerPosition"),
@@ -177,6 +177,10 @@ function shotCard(shot, index) {
   button.append(image, node("span", "duration", `${(shot.end_s - shot.start_s).toFixed(1)} s`));
   button.addEventListener("click", () => openViewer(index));
   card.append(button);
+  // The whole card opens the shot; the image button stays the keyboard target.
+  card.addEventListener("click", (event) => {
+    if (!button.contains(event.target)) openViewer(index);
+  });
 
   const body = node("div", "card-body");
   const badges = node("div", "badges");
@@ -220,10 +224,25 @@ function openViewer(index) {
   if (!ui.viewer.open) ui.viewer.showModal();
 }
 
-function playShot(shot) {
-  // Muted so the browser allows autoplay; end= stops the player at the shot's end.
-  ui.player.src = `${EMBED}${shot.video_id}?start=${Math.floor(shot.start_s)}&end=${Math.ceil(shot.end_s)}`
+/** The shot cut into equal parts, one per still. The stills sit at 10%, 50%
+ *  and 90% of the shot, so each falls inside its own third. */
+function shotParts(shot) {
+  const n = Math.max(1, (shot.frame_times_s || []).length);
+  const step = (shot.end_s - shot.start_s) / n;
+  return Array.from({ length: n }, (_, k) => [shot.start_s + k * step, shot.start_s + (k + 1) * step]);
+}
+
+/** Play [from, to] of the shot's video and stop there. Muted so the browser
+ *  allows autoplay. The embed takes whole seconds: start rounds down, end up. */
+function playRange(shot, from, to, active) {
+  ui.player.src = `${EMBED}${shot.video_id}?start=${Math.floor(from)}&end=${Math.ceil(to)}`
     + "&autoplay=1&mute=1&rel=0&modestbranding=1";
+  for (const el of ui.viewer.querySelectorAll(".is-playing")) el.classList.remove("is-playing");
+  if (active) active.classList.add("is-playing");
+}
+
+function playShot(shot) {
+  playRange(shot, shot.start_s, shot.end_s, ui.playWhole);
 }
 
 function renderCurrentLabel(shot) {
@@ -242,23 +261,28 @@ function renderViewer() {
     ...[shot.in_nyc ? "NYC" : shot.in_ny ? "NY" : "", shot.orientation === "vertical" ? "VERTICAL" : "LANDSCAPE"]
       .filter(Boolean).map((t) => node("span", "badge", t)));
   ui.viewerTitle.textContent = `${shot.video_id} · shot ${shot.shot} (${clock(shot.start_s)}–${clock(shot.end_s)})`;
-  ui.viewerFrames.replaceChildren(...(shot.frame_times_s || []).map((t, j) => {
-    const link = node("a", "annotate-frame");
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
+  ui.playWhole.textContent = `▶ Whole shot ${clock(shot.start_s)}–${clock(shot.end_s)}`;
+  const parts = shotParts(shot);
+  ui.viewerFrames.replaceChildren(...parts.map(([from, to], j) => {
+    const part = node("button", "annotate-frame");
+    part.type = "button";
+    part.setAttribute("aria-label", `Play part ${j + 1}, ${clock(from)} to ${clock(to)}`);
+    const picture = node("span", "part-picture");
     if (shot.has_frames) {
-      link.href = frameUrl(shot, j);
       const image = node("img");
-      image.alt = `Frame at ${clock(t)}`;
+      image.alt = "";
       image.src = frameUrl(shot, j);
-      image.onerror = () => image.replaceWith(node("span", "no-frame", "no frame"));
-      link.append(image);
+      image.onerror = () => image.replaceWith(node("span", "no-frame", "no still"));
+      picture.append(image);
     } else {
-      link.append(node("span", "no-frame", clock(t)));
+      picture.append(node("span", "no-frame", "no still"));
     }
-    link.append(node("span", "frame-time", clock(t)));
-    return link;
+    picture.append(node("span", "play-mark", "▶"));
+    part.append(picture, node("span", "part-time", `Part ${j + 1} of ${parts.length} · ${clock(from)}–${clock(to)}`));
+    part.addEventListener("click", () => playRange(shot, from, to, part));
+    return part;
   }));
+  ui.playWhole.classList.add("is-playing");
   renderCurrentLabel(shot);
   const label = state.labels[shot.shot_id];
   ui.depthInput.value = label && label.kind === "depth"
@@ -339,7 +363,7 @@ for (const chip of document.querySelectorAll(".reference-chips button")) {
     ui.depthInput.focus();
   });
 }
-ui.replay.addEventListener("click", () => currentShot() && playShot(currentShot()));
+ui.playWhole.addEventListener("click", () => currentShot() && playShot(currentShot()));
 ui.previousShot.addEventListener("click", () => move(-1));
 ui.nextShot.addEventListener("click", () => move(1));
 ui.closeViewer.addEventListener("click", () => ui.viewer.close());
