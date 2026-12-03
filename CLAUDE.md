@@ -428,14 +428,15 @@ python3 export_site.py --frames none    # without the scan's frames (cards fall 
 depth labels, reopening the 2026-10-21 "no labels" decision).** People label the
 social-view shots (`data/youtube_social_shots.json`) with a water depth in cm
 (single value or range), "can't tell" or "no water", plus a note. Labels are
-SHARED and last-write-wins; every change is also logged. Locally
+SHARED and last-write-wins; every change is also logged. Anonymous and open
+(owner, 2026-12-03): no annotator name, no passcode -- anyone with the link can
+label. Locally
 `data_view_server.py` keeps them in `scrape_data/annotate/` (`depth_labels.json`
 + `depth_labels_log.jsonl`); on the published site `export_site.py` copies
 `data_view_web/functions/labels.js` to `api/labels.js`, a Vercel Function over
 Upstash Redis (hash `depth_labels`, list `depth_labels_log`). Vercel env vars:
 the Upstash pair from the Marketplace integration (`KV_REST_API_URL`/`_TOKEN` or
-`UPSTASH_REDIS_REST_URL`/`_TOKEN`) and `ANNOTATE_PASSCODE` (writes are refused
-while it is unset). The label rules exist twice (`clean_label()` in the server,
+`UPSTASH_REDIS_REST_URL`/`_TOKEN`). The label rules exist twice (`clean_label()` in the server,
 `cleanLabel()` in the function): change both. The page's player iframe sets
 `referrerpolicy="strict-origin-when-cross-origin"`: under the site-wide
 `no-referrer` YouTube answered Error 153. Export = the page's CSV/JSON buttons;

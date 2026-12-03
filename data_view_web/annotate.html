@@ -27,8 +27,6 @@
           range (<b>30-45</b>). Use <b>Can't tell</b> when nothing shows the depth, and <b>No water</b> when the
           shot shows no flood water. Labels are shared: everyone sees and can change every label; the latest
           save wins.</p>
-        <p class="identity"><span id="identity"></span>
-          <button id="changeIdentity" type="button" class="secondary">Change name / passcode</button></p>
       </div>
     </header>
 
@@ -40,7 +38,6 @@
             <select id="statusFilter">
               <option value="unlabelled">Not labelled yet</option>
               <option value="labelled">Labelled</option>
-              <option value="mine">Labelled by me</option>
               <option value="depth">Depth given</option>
               <option value="cant_tell">Can't tell</option>
               <option value="no_water">No water</option>
@@ -73,7 +70,7 @@
           </label>
           <label>
             <span>Search</span>
-            <input id="search" type="search" placeholder="video id or annotator" autocomplete="off">
+            <input id="search" type="search" placeholder="video id" autocomplete="off">
           </label>
           <div class="export-buttons">
             <span>Export labels</span>
@@ -88,7 +85,6 @@
       <section class="results-heading" aria-live="polite">
         <div>
           <p id="resultCount">Loading…</p>
-          <p id="byAnnotator" class="browser-note"></p>
         </div>
         <span id="pageStatus"></span>
       </section>
@@ -159,19 +155,6 @@
           </div>
         </article>
       </div>
-    </dialog>
-
-    <dialog id="identityDialog" class="identity-dialog">
-      <form id="identityForm" method="dialog">
-        <h2>Who is labelling?</h2>
-        <p>Your name is saved with every label you make, so the team can see who labelled what.</p>
-        <label for="nameInput">Name</label>
-        <input id="nameInput" maxlength="40" required>
-        <label for="passcodeInput">Passcode</label>
-        <input id="passcodeInput" type="password">
-        <p class="browser-note">Ask the project owner for the passcode. Kept in this browser only.</p>
-        <button type="submit" class="primary">Start</button>
-      </form>
     </dialog>
 
     <script src="annotate.js"></script>

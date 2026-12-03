@@ -5,12 +5,13 @@
 // Labels are SHARED through /api/labels (GET all, POST one): on the published
 // site a Vercel Function over Upstash Redis (functions/labels.js), locally
 // data_view_server.py's LabelStore. Everyone sees every label and can change
-// it; the latest save wins and every change is logged server-side. The
-// annotator's name and the passcode stay in this browser's localStorage.
+// it; the latest save wins and every change is logged server-side. Anonymous:
+// no name, no passcode (owner, 2026-12-03).
 
 const PAGE_SIZE = 30;
 const POLL_MS = 20000;
-const IDENTITY_KEY = "flood-depth-annotator-v1";
+//: A random seed per browser, so different people start on different shots.
+const SEED_KEY = "flood-depth-annotate-seed-v1";
 const EMBED = "https://www.youtube-nocookie.com/embed/";
 const KIND_TEXT = { cant_tell: "can't tell", no_water: "no water" };
 
@@ -23,14 +24,12 @@ const state = {
   queue: [],          // the filtered ids when the viewer opened: next / previous walk this
   queueIndex: -1,
   framesBase: "/frames",
-  identity: { name: "", passcode: "" },
+  seed: "",
 };
 
 const $ = (selector) => document.querySelector(selector);
 const ui = {
   summary: $("#summary"),
-  identity: $("#identity"),
-  changeIdentity: $("#changeIdentity"),
   statusFilter: $("#statusFilter"),
   location: $("#location"),
   orientation: $("#orientation"),
@@ -39,7 +38,6 @@ const ui = {
   exportCsv: $("#exportCsv"),
   exportJson: $("#exportJson"),
   resultCount: $("#resultCount"),
-  byAnnotator: $("#byAnnotator"),
   pageStatus: $("#pageStatus"),
   grid: $("#shotGrid"),
   empty: $("#emptyState"),
@@ -65,10 +63,6 @@ const ui = {
   previousShot: $("#previousShot"),
   nextShot: $("#nextShot"),
   viewerPosition: $("#viewerPosition"),
-  identityDialog: $("#identityDialog"),
-  identityForm: $("#identityForm"),
-  nameInput: $("#nameInput"),
-  passcodeInput: $("#passcodeInput"),
 };
 
 function node(tag, className = "", text = "") {
@@ -88,7 +82,7 @@ function frameUrl(shot, j) {
   return `${state.framesBase}/${shot.video_id}/shot${String(shot.shot).padStart(3, "0")}_${j}.jpg`;
 }
 
-/** FNV-1a: a stable per-annotator shuffle, so people start on different shots. */
+/** FNV-1a: a stable per-browser shuffle, so people start on different shots. */
 function hash(text) {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i += 1) {
@@ -118,35 +112,17 @@ function parseDepth(text) {
   return [Math.min(a, b), Math.max(a, b)];
 }
 
-// -- identity -----------------------------------------------------------------
-
-function loadIdentity() {
+function loadSeed() {
   try {
-    const saved = JSON.parse(localStorage.getItem(IDENTITY_KEY) || "{}");
-    state.identity = { name: saved.name || "", passcode: saved.passcode || "" };
+    state.seed = localStorage.getItem(SEED_KEY) || "";
+    if (!state.seed) {
+      state.seed = Math.random().toString(36).slice(2);
+      localStorage.setItem(SEED_KEY, state.seed);
+    }
   } catch {
-    state.identity = { name: "", passcode: "" };
+    state.seed = Math.random().toString(36).slice(2);   // storage blocked: a new order per visit
   }
-  renderIdentity();
 }
-
-function renderIdentity() {
-  ui.identity.textContent = state.identity.name ? `Labelling as ${state.identity.name}.` : "Not signed in.";
-}
-
-function askIdentity() {
-  ui.nameInput.value = state.identity.name;
-  ui.passcodeInput.value = state.identity.passcode;
-  ui.identityDialog.showModal();
-}
-
-ui.identityForm.addEventListener("submit", () => {
-  state.identity = { name: ui.nameInput.value.trim(), passcode: ui.passcodeInput.value };
-  localStorage.setItem(IDENTITY_KEY, JSON.stringify(state.identity));
-  renderIdentity();
-  renderGrid();
-});
-ui.changeIdentity.addEventListener("click", askIdentity);
 
 // -- list -----------------------------------------------------------------------
 
@@ -155,14 +131,12 @@ function matches(shot) {
   const status = ui.statusFilter.value;
   if (status === "unlabelled" && label) return false;
   if (status === "labelled" && !label) return false;
-  if (status === "mine" && (!label || label.annotator !== state.identity.name)) return false;
   if (["depth", "cant_tell", "no_water"].includes(status) && (!label || label.kind !== status)) return false;
   if (ui.location.value === "nyc" && shot.in_nyc !== true) return false;
   if (ui.location.value === "ny" && shot.in_ny !== true) return false;
   if (ui.orientation.value !== "all" && shot.orientation !== ui.orientation.value) return false;
   const query = ui.search.value.trim().toLowerCase();
-  if (query && !shot.shot_id.toLowerCase().includes(query)
-      && !(label && label.annotator.toLowerCase().includes(query))) return false;
+  if (query && !shot.shot_id.toLowerCase().includes(query)) return false;
   return true;
 }
 
@@ -173,8 +147,7 @@ function sortShots(shots) {
     const at = (s) => (state.labels[s.shot_id] || {}).at || "";
     return shots.sort((a, b) => at(b).localeCompare(at(a)));
   }
-  const seed = state.identity.name || "anyone";
-  const key = new Map(shots.map((s) => [s.shot_id, hash(`${seed}\n${s.shot_id}`)]));
+  const key = new Map(shots.map((s) => [s.shot_id, hash(`${state.seed}\n${s.shot_id}`)]));
   return shots.sort((a, b) => key.get(a.shot_id) - key.get(b.shot_id));
 }
 
@@ -183,11 +156,6 @@ function renderSummary() {
   const done = state.shots.filter((s) => state.labels[s.shot_id]).length;
   ui.summary.textContent = `${done.toLocaleString()} of ${total.toLocaleString()} shots labelled`
     + ` (${total ? Math.round((100 * done) / total) : 0}%).`;
-  const counts = {};
-  for (const label of Object.values(state.labels)) counts[label.annotator] = (counts[label.annotator] || 0) + 1;
-  const people = Object.entries(counts).sort((a, b) => b[1] - a[1]);
-  ui.byAnnotator.textContent = people.length
-    ? `By annotator: ${people.map(([name, n]) => `${name} ${n.toLocaleString()}`).join(" · ")}` : "";
 }
 
 function shotCard(shot, index) {
@@ -217,7 +185,7 @@ function shotCard(shot, index) {
   else if (shot.in_ny) badges.append(node("span", "badge ny", "NY"));
   badges.append(node("span", "badge", shot.orientation === "vertical" ? "VERTICAL" : "LANDSCAPE"));
   body.append(badges, node("p", "card-meta", `${shot.video_id} · shot ${shot.shot} · ${clock(shot.start_s)}–${clock(shot.end_s)}`));
-  if (label) body.append(node("p", "card-meta", `by ${label.annotator}, ${when(label.at)}${label.note ? ` — ${label.note}` : ""}`));
+  if (label) body.append(node("p", "card-meta", `${when(label.at)}${label.note ? ` — ${label.note}` : ""}`));
   card.append(body);
   return card;
 }
@@ -261,7 +229,7 @@ function playShot(shot) {
 function renderCurrentLabel(shot) {
   const label = state.labels[shot.shot_id];
   ui.viewerCurrent.textContent = label
-    ? `Current label: ${labelText(label)} — by ${label.annotator}, ${when(label.at)}${label.note ? `. Note: ${label.note}` : ""}`
+    ? `Current label: ${labelText(label)} — ${when(label.at)}${label.note ? `. Note: ${label.note}` : ""}`
     : "Not labelled yet.";
   ui.viewerCurrent.className = `current-label ${label ? `kind-${label.kind}` : ""}`;
 }
@@ -322,18 +290,13 @@ function move(step) {
 async function save(label) {
   const shot = currentShot();
   if (!shot) return;
-  if (!state.identity.name) {
-    askIdentity();
-    return;
-  }
   ui.formStatus.textContent = "Saving…";
   let response;
   try {
     response = await fetch("/api/labels", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ shot_id: shot.shot_id, label, annotator: state.identity.name,
-                             passcode: state.identity.passcode }),
+      body: JSON.stringify({ shot_id: shot.shot_id, label }),
     });
   } catch (error) {
     ui.formStatus.textContent = `Not saved: ${error.message}`;
@@ -342,7 +305,6 @@ async function save(label) {
   const answer = await response.json().catch(() => ({}));
   if (!response.ok) {
     ui.formStatus.textContent = `Not saved: ${answer.error || response.status}`;
-    if (response.status === 401) askIdentity();
     return;
   }
   if (answer.label) state.labels[shot.shot_id] = answer.label;
@@ -394,7 +356,7 @@ document.addEventListener("keydown", (event) => {
 // -- export -------------------------------------------------------------------------
 
 const EXPORT_FIELDS = ["shot_id", "video_id", "shot", "start_s", "end_s", "kind", "low_cm", "high_cm",
-  "note", "annotator", "at", "orientation", "in_ny", "in_nyc", "source_url"];
+  "note", "at", "orientation", "in_ny", "in_nyc", "source_url"];
 
 function exportRows() {
   return Object.entries(state.labels).sort(([a], [b]) => a.localeCompare(b)).map(([id, label]) => {
@@ -409,7 +371,6 @@ function exportRows() {
       low_cm: label.low_cm,
       high_cm: label.high_cm,
       note: label.note || "",
-      annotator: label.annotator,
       at: label.at,
       orientation: shot.orientation ?? null,
       in_ny: shot.in_ny ?? null,
@@ -477,7 +438,7 @@ ui.search.addEventListener("input", () => { state.page = 1; renderGrid(); });
 ui.previousPage.addEventListener("click", () => { state.page -= 1; renderGrid(); window.scrollTo(0, 0); });
 ui.nextPage.addEventListener("click", () => { state.page += 1; renderGrid(); window.scrollTo(0, 0); });
 
-loadIdentity();
+loadSeed();
 Promise.all([fetch("/api/annotate_shots.json").then((r) => {
   if (!r.ok) throw new Error(`shots: HTTP ${r.status}`);
   return r.json();
@@ -487,7 +448,6 @@ Promise.all([fetch("/api/annotate_shots.json").then((r) => {
     state.byId = new Map(state.shots.map((s) => [s.shot_id, s]));
     if (catalog.frames_base) state.framesBase = catalog.frames_base;
     renderGrid();
-    if (!state.identity.name) askIdentity();
     setInterval(poll, POLL_MS);
     document.addEventListener("visibilitychange", poll);
   })

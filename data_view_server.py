@@ -514,12 +514,12 @@ SHOT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}:shot\d{3}$")
 LABEL_KINDS = {"depth", "cant_tell", "no_water"}
 MAX_DEPTH_CM = 500
 MAX_NOTE = 500
-MAX_NAME = 40
 
 
-def clean_label(body: dict) -> tuple[str, dict | None, str]:
-    """(shot_id, label or None to clear it, annotator) from a POST body, or
-    ValueError. A label is {kind, low_cm, high_cm, note}: kind "depth" needs
+def clean_label(body: dict) -> tuple[str, dict | None]:
+    """(shot_id, label or None to clear it) from a POST body, or ValueError.
+    Anonymous: no annotator, no passcode (owner, 2026-12-03). A label is
+    {kind, low_cm, high_cm, note}: kind "depth" needs
     0 <= low_cm <= high_cm <= MAX_DEPTH_CM (equal = a single value); the other
     kinds carry no numbers."""
     if not isinstance(body, dict):
@@ -527,13 +527,9 @@ def clean_label(body: dict) -> tuple[str, dict | None, str]:
     shot_id = body.get("shot_id")
     if not isinstance(shot_id, str) or not SHOT_ID_RE.match(shot_id):
         raise ValueError("bad shot_id")
-    annotator = body.get("annotator")
-    if not isinstance(annotator, str) or not annotator.strip() or len(annotator.strip()) > MAX_NAME:
-        raise ValueError(f"annotator must be 1-{MAX_NAME} characters")
-    annotator = annotator.strip()
     raw = body.get("label")
     if raw is None:
-        return shot_id, None, annotator
+        return shot_id, None
     if not isinstance(raw, dict) or raw.get("kind") not in LABEL_KINDS:
         raise ValueError(f"label.kind must be one of {sorted(LABEL_KINDS)}")
     note = raw.get("note") or ""
@@ -546,7 +542,7 @@ def clean_label(body: dict) -> tuple[str, dict | None, str]:
                 or not 0 <= low <= high <= MAX_DEPTH_CM:
             raise ValueError(f"depth needs 0 <= low_cm <= high_cm <= {MAX_DEPTH_CM}")
         label["low_cm"], label["high_cm"] = low, high
-    return shot_id, label, annotator
+    return shot_id, label
 
 
 class LabelStore:
@@ -567,9 +563,9 @@ class LabelStore:
             return json.dumps({"labels": self._read()}, ensure_ascii=False).encode("utf-8")
 
     def apply(self, body: dict) -> dict | None:
-        shot_id, label, annotator = clean_label(body)
+        shot_id, label = clean_label(body)
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        stored = {**label, "annotator": annotator, "at": now} if label else None
+        stored = {**label, "at": now} if label else None
         with self._lock:
             labels = self._read()
             if stored:
@@ -584,8 +580,7 @@ class LabelStore:
                 os.fsync(handle.fileno())
             os.replace(tmp, self.file)
             with open(self.log, "a", encoding="utf-8") as handle:
-                handle.write(json.dumps({"shot_id": shot_id, "label": stored, "annotator": annotator,
-                                         "at": now}, ensure_ascii=False) + "\n")
+                handle.write(json.dumps({"shot_id": shot_id, "label": stored, "at": now}, ensure_ascii=False) + "\n")
         return stored
 
 
@@ -646,8 +641,6 @@ def make_handler(catalog: dict, videos: FloodVideoCatalog, labels: LabelStore):
     # Read once: the social-view file is regenerated weekly; restart to pick it up.
     annotate = json.dumps(load_annotate_shots(videos.social_file, frames_dir),
                           ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    # Locally the passcode is optional (the server listens on 127.0.0.1).
-    passcode = os.environ.get("ANNOTATE_PASSCODE", "")
 
     class ReviewHandler(SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
@@ -707,9 +700,6 @@ def make_handler(catalog: dict, videos: FloodVideoCatalog, labels: LabelStore):
                 if not 0 < length <= 4096:
                     raise ValueError("body must be 1-4096 bytes")
                 body = json.loads(self.rfile.read(length))
-                if passcode and (not isinstance(body, dict) or body.get("passcode") != passcode):
-                    self._send(b'{"error":"wrong passcode"}', "application/json", 401)
-                    return
                 stored = labels.apply(body)
             except (ValueError, json.JSONDecodeError) as exc:
                 self._send(json.dumps({"error": str(exc)}).encode(), "application/json", 400)
