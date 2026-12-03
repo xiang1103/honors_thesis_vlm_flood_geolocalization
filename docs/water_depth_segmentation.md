@@ -1027,6 +1027,26 @@ within what 46 shots can tell apart. v2 stays: it removes a measured defect (sel
 pipeline seeing different pixels) and never picks a blurred frame. Selection rows from
 `slices:576e1c3d` (v1) are kept; readers use the current selection only.
 
+**Choosing candidates with SigLIP: tested, not adopted (2026-12-03, `siglip_test.py`,
+`siglip:a9267366`).** Idea: decode each slice at 10 fps, score every frame with ONE positive and
+ONE negative SigLIP 2 prompt (so400m, 384 px; score = cos to positive - cos to negative), give
+SAM 3 the top k instead of k fixed times. Referee: SAM 3 on EVERY 10-fps frame of 10 pilot shots
+(1.7-19.5 s; 654 frames above the floor, 268 with a usable object; 54 slices, 35 with one).
+
+| candidates (k per slice, as the formula) | slices ending on a usable frame (of 35) | median px of the picked object |
+|---|---|---|
+| fixed times (today) | 33 | 44.5 |
+| SigLIP top k | 31 | 48.5 |
+| random k (mean of 50) | 31.9 | -- |
+
+- SigLIP tells SCENES apart (all frames pooled: AUC 0.81 for "has a usable object"), not MOMENTS:
+  within a slice its AUC is 0.42, i.e. no signal. Its score barely moves inside a shot
+  (range ~0.02-0.07) and tracks the shot's look, not where a person or car stands.
+- The blind spot was small to begin with: usable moments are not brief spikes. Fixed times find
+  a usable frame in 23/35 slices with k = 1, 29 with k = 2, 31 with k = 4, 33 with k = 5 or 8.
+- So: candidates stay at fixed times. Where SigLIP could help is per SHOT (which shots are worth
+  slicing at all), not per frame -- untested.
+
 Open: score by the single best object instead of the count (may undo V's extra
 disagreement); whether to make `slices` the default and run it on the test set
 (`GEO_SET=testset` works with it unchanged).
