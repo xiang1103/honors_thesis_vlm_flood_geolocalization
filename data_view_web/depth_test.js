@@ -39,84 +39,29 @@ function save() {
 
 // ---------- header + summary ----------
 
-function renderLegend() {
-  const dl = $("routeLegend");
-  dl.replaceChildren();
-  for (const r of state.data.routes) {
-    dl.append(node("dt", "", rname(r)), node("dd", "", state.data.route_labels[r] || ""));
-  }
-}
-
 function renderSummary() {
   const s = state.data.summary[wl()];
   $("summary").textContent = `${s.shots} shots, ${s.frames} frames (${s.shots_skipped_by_scene || 0} left out by the `
-    + `scene filter) · config ${state.data.config} · built ${state.data.generated_at.slice(0, 16).replace("T", " ")} UTC`;
+    + `scene filter) · built ${state.data.generated_at.slice(0, 10)}`;
 
+  // One row per route: what it does, how often it answers, and why it doesn't.
   const t = $("routeTable");
   t.replaceChildren();
-  const head = ["route", "frames answered", "shots answered", "all frames answered", "within-shot spread, median cm",
-    ...(showVlm() ? ["route − VLM C4, median cm"] : []), "most common reasons for no answer"];
+  const head = ["route", "how it measures depth", "frames answered", "shots answered", "frames with no answer: main reasons"];
   const tr = node("tr");
-  head.forEach((h, i) => tr.append(node("th", i && i < head.length - 1 ? "num" : "", h)));
+  head.forEach((h, i) => tr.append(node("th", i === 2 || i === 3 ? "num" : "", h)));
   t.append(tr);
   for (const r of state.data.routes) {
     const v = s.routes[r] || {};
+    const none = s.frames - v.frames_answered;
     const reasons = Object.entries(v.abstain_reasons || {}).filter(([k]) => k !== "answered")
       .sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${reason(k)} (${n})`).join("; ");
     const row = node("tr");
-    row.append(node("td", "", rname(r)), node("td", "num", `${v.frames_answered} (${Math.round(100 * v.frames_answered_share)}%)`),
-      node("td", "num", v.shots_with_answer), node("td", "num", v.shots_all_3_answered),
-      node("td", "num", fmt(v.within_shot_spread_cm && v.within_shot_spread_cm.geometry_median)));
-    if (showVlm()) row.append(node("td", "num", fmt(v.geometry_minus_vlm_cm && v.geometry_minus_vlm_cm.C4_median)));
-    row.append(node("td", "why", reasons));
+    const why = node("td", "why");
+    why.append(node("b", "", `${none}: `), reasons);
+    row.append(node("td", "", rname(r)), node("td", "", state.data.route_labels[r] || ""),
+      node("td", "num", `${v.frames_answered} of ${s.frames}`), node("td", "num", `${v.shots_with_answer} of ${s.shots}`), why);
     t.append(row);
-  }
-
-  const p = $("pairTable");
-  p.replaceChildren();
-  const ph = node("tr");
-  ["routes", "frames", "median difference cm", "median |difference| cm"].forEach((h, i) => ph.append(node("th", i ? "num" : "", h)));
-  p.append(ph);
-  for (const [k, d] of Object.entries(s.route_differences_cm || {})) {
-    const row = node("tr");
-    row.append(node("td", "", k.split("_minus_").map(rname).join(" − ")), node("td", "num", d.n_frames),
-      node("td", "num", fmt(d.median)), node("td", "num", fmt(d.abs_median)));
-    p.append(row);
-  }
-
-  const ul = $("checks");
-  ul.replaceChildren();
-  const li = (title, text) => { const el = node("li"); el.append(node("b", "", title + ": "), text); ul.append(el); };
-  const sc = s.scale_check;
-  if (sc) {
-    li("MoGe's scale, per frame (route BS)", `${sc.frames_with_ruler} frames hold a licence plate or stop sign (`
-      + Object.entries(sc.rulers).map(([k, n]) => `${k} ${n}`).join(", ") + `). Correction true / MoGe, 10/25/50/75/90th `
-      + `percentiles ${sc.frame_fix_q10_25_50_75_90.join(", ")} (1 = MoGe's scale as is); ${sc["frames_fix_outside_0.8_1.25"]} `
-      + "frames outside ×0.8–1.25.");
-    li("Two-ruler test", `${sc.frames_with_two_rulers} frames with two or more rulers, ${sc.ordered_pairs} pairs. One ruler's `
-      + `correction predicts the other's size at ${sc.pair_predicted_over_true_q10_25_50_75_90.join(", ")} × its true size `
-      + `(10/25/50/75/90th); within 10%: ${sc.pairs_within_10pct}, within 25%: ${sc.pairs_within_25pct}.`);
-  }
-  const rc = s.ruler_check;
-  if (rc) {
-    li("Route R", `${rc.objects_with_ruler} objects measured with a plate / stop sign; MoGe's cm per pixel ÷ the ruler's, `
-      + `quartiles ${rc.moge_over_ruler_scale_q25_50_75.join(", ")}.`);
-  }
-  const wc = s.waterline_check;
-  if (wc) {
-    li("Waterline", `a clear image edge on ${wc.edge_found} of ${wc.objects} objects; edge − mid-seam, px, 10/25/50/75/90th `
-      + `${wc.edge_minus_mid_px_q10_25_50_75_90.join(", ")} (negative = higher); ${wc.edge_inside_seam} inside the seam.`);
-  }
-  const cc = s.combine_check;
-  if (cc) {
-    li("Objects weighed by their size range", Object.entries(cc).map(([k, v]) => `${k}: ${v.frames_weighted} frames `
-      + `(plain median ${v.frames_median}), ± quartiles ${(v.err_cm_q25_50_75 || []).join(" / ")} cm`).join("; ") + ".");
-  }
-  const vt = s.vehicle_type_check;
-  if (vt && vt.vehicles_with_answer) {
-    li("Vehicle type, asked again", `${vt.vehicles_with_answer} vehicles; best type = the table pick on `
-      + `${vt.first_is_table_pick}; a second type on ${vt.gave_second}; cannot tell ${vt.cannot_tell}; ± widened on `
-      + `${vt.range_widened} (median ± ${vt.err_cm_median_table_range} → ${vt.err_cm_median_with_types} cm).`);
   }
 }
 
@@ -323,7 +268,6 @@ async function main() {
   state.data = await res.json();
   fillOptions();
   settings();
-  renderLegend();
   for (const id of ["waterline", "band", "routeFilter", "sortOrder", "showVlm"]) {
     $(id).addEventListener("change", () => { state.page = 0; rerender(); });
   }
