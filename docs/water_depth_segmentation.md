@@ -1077,6 +1077,23 @@ kept a frame within 0.02 s of cap 8's (81 within 1/8 of the slice): the new time
 so the offline test's "262 same frames" overstated how much carries over. Those 18 shots' frame
 PNGs are now cap 5's (cap 8's geometry rows and overlays are kept).
 
+Geometry + VLM on those shots (`geo:630e91c7`, 16 after the scene filter, 93 frames; cap 8's
+summary / report / images copied to `summary_slices_cap8.json`, `report_slices_cap8.html`,
+`*_slices_cap8/`). `summary_slices.json` now holds these 16 shots only. Same 16 shots:
+
+| route | frames answered, cap 8 -> 5 | shots answered | shots with >= 2 frames | shot answer moved, median (max) |
+|---|---|---|---|---|
+| B | 33 -> 36 | 10 -> 11 | 7 -> 7 | 1.4 cm (40.6) |
+| V | 42 -> 47 | 14 -> 14 | 12 -> 12 | 0.0 cm (107.4) |
+| BU | 33 -> 35 | 10 -> 11 | 7 -> 6 | 0.2 cm (10.8) |
+| VU | 44 -> 48 | 15 -> 15 | 13 -> 13 | 0.0 cm (265.6) |
+| R / BS | 0 -> 2 / 0 -> 3 | 0 -> 1 / 0 -> 1 | | |
+
+9 of the 16 shots are short enough that k was <= 5 already: identical frames, identical answers.
+The large moves are on shots whose frames already disagreed widely under cap 8 (8TF_6EzfUwk V
+218 -> 147, VU 330 -> 64; 65IHdLfQT0A V 155 -> 48): a different frame changes which answers are
+in the median. `not_in_table` for B fell 25 -> 21. Small sample; no ground truth.
+
 Open: score by the single best object instead of the count (may undo V's extra
 disagreement); whether to make `slices` the default and run it on the test set
 (`GEO_SET=testset` works with it unchanged).
