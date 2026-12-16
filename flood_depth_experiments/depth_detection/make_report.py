@@ -16,13 +16,14 @@ from __future__ import annotations
 import html
 import json
 import os
+import statistics
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from geometry_depth import (SHOT_SET, WATERLINE, FRAME_SOURCE, img_dir, out_name, MAX_REF_SPREAD_CM, frame_paths, OUT_DIR, REF_ENTRIES, REF_TABLE,  # noqa: E402
-                            abstain_reason, choose_shots, config_id, depth_answer, object_labels,
+                            abstain_reason, choose_shots, FRAME_AGREE_CM, FRAME_AGREE_REL, frames_agreement, config_id, depth_answer, object_labels,
                             read_frames, read_vlm, ref_objects, ref_usable, vlm_size, bv_frame, scale_fix, scale_rulers)
 from scene_filter import SKIP, read_scenes  # noqa: E402
 
@@ -461,6 +462,21 @@ def main() -> int:
             out.append(f"<tr><td>route {route} <span class='muted'>({what})</span></td>"
                        + "".join(f"<td>{frame_cell(frames.get((sid, j)), route)}</td>"
                                  for j in range(n)) + "</tr>")
+        shot_cells = []
+        for route, _what in ROUTES:
+            ans = [d for d in (depth_answer(frames.get((sid, j)) or {}, route) for j in range(n)) if d is not None]
+            if not ans:
+                continue
+            label, within = frames_agreement(ans)
+            tip = {"agree": "most frames lie near the median", "disagree": "most frames lie far from the median",
+                   "one_frame": "only one frame answered"}[label]
+            shot_cells.append(f"{route} <b>{fmt(round(statistics.median(ans), 1))}</b> "
+                              f"<span class='{'skip' if label == 'disagree' else 'muted'}' title='{tip}'>"
+                              f"({label.replace('_', ' ')}, {within}/{len(ans)} frames near)</span>")
+        if shot_cells:
+            out.append(f"<tr><td>shot answer <span class='muted'>(median of frames; frames near = within "
+                       f"max({FRAME_AGREE_CM:g} cm, {FRAME_AGREE_REL:.0%}) of it)</span></td><td colspan='{n}'>"
+                       + " &nbsp;·&nbsp; ".join(shot_cells) + "</td></tr>")
         if SHOW_VLM_DEPTH:
             c1 = v.get("C1") or []
             out.append("<tr><td>VLM C1 <span class='muted'>(one frame)</span></td>"

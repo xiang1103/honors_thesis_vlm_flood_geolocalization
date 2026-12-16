@@ -1140,6 +1140,30 @@ The shortlist was picked for an everyday object in the water, so route B answers
 Pages: `geometry_testset/report.html`, `report_edge.html` (local only). No answer checked
 against ground truth.
 
+### Do a shot's frames agree? A label (2026-12-16)
+
+A shot's answer per route is the median of its frames' answers, and some shots' frames scatter
+widely (slices `8TF_6EzfUwk`, V: 33 to 853 cm). Each shot now carries, per route, a label
+(`frames_agreement`, owner: a label, nothing dropped): **agree** when more than half of the
+answered frames lie within max(12.5 cm, 20% of the median) of the median -- the objects' rule
+(`MAX_REF_SPREAD_CM` / 2), widened for deep water -- **disagree** otherwise, **one_frame** when
+only one frame answers. Summary: `per_shot[].route_X_frames_label` / `_frames_within` ("4/7"),
+`routes.X.shots_by_frame_agreement`; the report has a "shot answer" row per shot.
+
+| set | route | agree | disagree | one frame |
+|---|---|---|---|---|
+| pilot, native 3 frames (46 shots) | B | 11 | 2 | 13 |
+| | V | 15 | 8 | 8 |
+| | VU | 12 | 5 | 16 |
+| test set, native 3 frames (399 shots) | B | 214 | 44 | 64 |
+| | V | 131 | 33 | 109 |
+| | VU | 117 | 32 | 122 |
+| pilot, cap-5 slices (16 shots) | B | 4 | 3 | 4 |
+| | V | 8 | 4 | 2 |
+
+With 3 frames, "one frame" is common: the label only says something on shots with 2+ answers.
+On the test set, 44 of 322 B shots (14%) and 33 of 273 V shots (12%) disagree.
+
 ## Dry-scene calibration (2026-11-03)
 
 Question: can SAM 3 + MoGe-2 measure objects of known size correctly? Tested

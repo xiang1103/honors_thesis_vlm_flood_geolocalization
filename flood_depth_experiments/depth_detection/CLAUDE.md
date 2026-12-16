@@ -19,6 +19,8 @@ overriding another:
   their own err from it, abstain `objects_disagree` if the kept hold <= half the weight;
   answer = weighted mean +- 1/sqrt(sum w) (2026-12-02; `GEO_COMBINE=median` = the old plain
   median). V / VU (VLM sizes, no range): plain median, same drop rule.
+- Per shot and route, a label (2026-12-16, `frames_agreement`): `agree` if more than half the answered
+  frames are within max(12.5 cm, 20%) of the shot's median, else `disagree`; `one_frame`. Nothing dropped.
 - An object is "in water" if >= 3 of its mask columns have water within `SEAM_PX`
   (6) below; the waterline is mid-seam, the seam stored as uncertainty.
 - **BU / VU**: B / V with UniDepth v2's distance and focal (`DEPTH2_ID`; per object

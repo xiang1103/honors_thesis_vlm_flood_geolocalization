@@ -1445,6 +1445,25 @@ def read_vlm() -> dict[str, dict]:
     return out
 
 
+FRAME_AGREE_CM = MAX_REF_SPREAD_CM / 2   # a shot's frames agree when more than half of the answered
+FRAME_AGREE_REL = 0.2                 # frames lie within max(12.5 cm, 20% of it) of the shot's median
+                                      # (the objects' rule, widened for deep water). A LABEL (owner,
+                                      # 2026-12-16), nothing is dropped: readers decide what to skip.
+
+
+def frames_agreement(answers: list[float]) -> tuple[str | None, int]:
+    """(label, frames within) for one route's frame answers in one shot: 'agree' / 'disagree' /
+    'one_frame' / None (no answer)."""
+    if not answers:
+        return None, 0
+    if len(answers) == 1:
+        return "one_frame", 1
+    m = statistics.median(answers)
+    tol = max(FRAME_AGREE_CM, FRAME_AGREE_REL * m)
+    within = sum(abs(a - m) <= tol for a in answers)
+    return ("agree" if 2 * within > len(answers) else "disagree"), within
+
+
 def summary(scene: str = "real") -> dict:
     from collections import Counter
     cfg = config_id()
@@ -1460,7 +1479,7 @@ def summary(scene: str = "real") -> dict:
     pairs = {("A", "B"): [], ("A", "V"): [], ("B", "V"): [], ("B", "BU"): [], ("V", "VU"): [],
              ("BU", "VU"): [], ("B", "R"): [], ("V", "R"): [], ("B", "BS"): [], ("R", "BS"): []}
     routes = {r: {"reasons": Counter(), "spread": [], "c1_same": [], "vs_c4": [], "vs_c5": [], "shots": 0,
-                  "two_plus": 0, "iqr": []}
+                  "two_plus": 0, "iqr": [], "agreement": Counter()}
               for r in ROUTES}
     c1_spread_all, n_frames = [], 0
     for shot in shots:
@@ -1508,6 +1527,11 @@ def summary(scene: str = "real") -> dict:
             line[f"route_{route}_frames"] = [depth_answer(r, route) if depth_answer(r, route) is not None
                                              else abstain_reason(r, route) for r in rows]
             line[f"route_{route}_cm"] = geo
+            label, within = frames_agreement(answers)
+            line[f"route_{route}_frames_label"] = label
+            line[f"route_{route}_frames_within"] = f"{within}/{len(answers)}" if answers else None
+            if label:
+                acc["agreement"][label] += 1
         per_shot.append(line)
 
     res = {
@@ -1521,6 +1545,7 @@ def summary(scene: str = "real") -> dict:
             "shots_with_answer": acc["shots"],
             "shots_all_3_answered": len(acc["spread"]),     # = every frame of the shot (3-8 for 'slices')
             "shots_2plus_frames_answered": acc["two_plus"],
+            "shots_by_frame_agreement": dict(acc["agreement"].most_common()),   # frames_agreement()
             "frames_answered_share": round(acc["reasons"].get("answered", 0) / n_frames, 3) if n_frames else None,
             "abstain_reasons": dict(acc["reasons"].most_common()),
             "within_shot_spread_cm": {"geometry_median": med(acc["spread"]),
