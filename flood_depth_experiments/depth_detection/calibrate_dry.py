@@ -62,7 +62,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from geometry_depth import (MOGE_ID, OUT_DIR as GEO_DIR, PROJECT, _erode, estimate_gravity,  # noqa: E402
+from geometry_depth import (MOGE_ID, MOGE_REVISION, OUT_DIR as GEO_DIR, PROJECT, _erode, estimate_gravity,  # noqa: E402
                             fit_ground_plane)
 from sample_items import FRAMES_DIR  # noqa: E402
 from scan_shots import LEDGER_DIR, frame_path, read_ledger  # noqa: E402
@@ -254,7 +254,7 @@ def load_depth(name: str, device: str):
     import torch
     if name == "moge2":
         from moge.model.v2 import MoGeModel
-        moge = MoGeModel.from_pretrained(MOGE_ID).to(device).eval()
+        moge = MoGeModel.from_pretrained(MOGE_ID, revision=MOGE_REVISION).to(device).eval()
 
         def run_moge(rgb):
             h, w = rgb.shape[:2]

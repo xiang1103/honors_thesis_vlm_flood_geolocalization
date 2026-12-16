@@ -110,6 +110,8 @@ OUT_DIR = DEPTH_DIR / SHOT_SETS[SHOT_SET]
 TESTSET_SHORTLIST = DEPTH_DIR / "depth_test" / "shortlist.json"
 VLM_DIR = DEPTH_DIR / "full_5cm"
 MOGE_ID = "Ruicheng/moge-2-vitl-normal"
+MOGE_REVISION = "cb0e8bbd6b1e243589717c78e750b1ba4c093acf"   # the weights every run used; the repo's
+                                      # main dropped model.pt (404 on 2026-12-16), so pin the commit
 #: Second depth model for routes B/V (owner, 2026-11-18: "use both"). Same masks, same
 #: objects, same VLM labels; only distance and focal length come from it -> routes BU / VU.
 #: Route A (plane, needs normals) stays MoGe-2 only. Dry calibration: docs, "Other depth models".
@@ -1364,7 +1366,7 @@ def run(args) -> None:
         device = f"cuda:{gpu}"
     print(f"device {device}", flush=True)
     t0 = time.time()
-    moge = MoGeModel.from_pretrained(MOGE_ID).to(device).eval()
+    moge = MoGeModel.from_pretrained(MOGE_ID, revision=MOGE_REVISION).to(device).eval()
     seg = Segmenter(device)
     pose = Pose(device)
     from calibrate_dry import load_depth            # rgb -> (points, normals, valid, fx, fy)
