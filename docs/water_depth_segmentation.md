@@ -1069,6 +1069,14 @@ named by shot and slice, not by selection id, so a rerun would overwrite cap 8's
 geometry `geo:630e91c7`). Cap 8's rows (`slices:3ff00cb9`) stay in the ledgers; the slices
 from here on have no frames until `slice_frames.py` is run again.
 
+Real rerun at cap 5, stopped by the owner after 18 of 50 shots (YouTube's bot check blocked it
+twice; 2026-12-16), selection only -- no geometry / VLM on it. Same 18 shots, 109 slices, cap 8
+vs cap 5: slices with a usable pick 83 vs 82 (3 lost, 2 gained); shots with one 17 vs 17;
+SAM 3 calls 642 vs 477 (-26%); objects in water over the kept frames 297 vs 279. Only 45 slices
+kept a frame within 0.02 s of cap 8's (81 within 1/8 of the slice): the new times are not cap 8's,
+so the offline test's "262 same frames" overstated how much carries over. Those 18 shots' frame
+PNGs are now cap 5's (cap 8's geometry rows and overlays are kept).
+
 Open: score by the single best object instead of the count (may undo V's extra
 disagreement); whether to make `slices` the default and run it on the test set
 (`GEO_SET=testset` works with it unchanged).
