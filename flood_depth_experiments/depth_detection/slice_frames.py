@@ -87,7 +87,8 @@ MIN_SLICES_SHORT = 3      # shorter shots: max(floor(duration), this)
 MAX_SLICES = 8
 CANDIDATES_PER_S = 4
 MIN_CANDIDATES = 3
-MAX_CANDIDATES = 8
+MAX_CANDIDATES = 5         # owner, 2026-12-16 (was 8): offline on the pilot, 226 vs 228 slices
+                          # with a usable pick, 24% fewer SAM 3 calls (doc, "Capping k")
 SHARP_FLOOR = 0.5         # x the shot's median candidate sharpness; pilot 2026-12-02: drops ~8%
 FRAME_EXT = ".png"        # lossless, so the pipeline's SAM 3 sees the pixels selection scored
 GAP_S = 10.0              # mean pause between downloads, as the scan

@@ -1065,6 +1065,10 @@ ranks the new frame lower (fewer objects or a smaller visible height). What rout
 on those changed frames is unmeasured (needs a rerun into its own folders: the frame files are
 named by shot and slice, not by selection id, so a rerun would overwrite cap 8's).
 
+**Owner, 2026-12-16: the cap is 5** (`MAX_CANDIDATES`; selection `slices:36da325f`, slices
+geometry `geo:630e91c7`). Cap 8's rows (`slices:3ff00cb9`) stay in the ledgers; the slices
+from here on have no frames until `slice_frames.py` is run again.
+
 Open: score by the single best object instead of the count (may undo V's extra
 disagreement); whether to make `slices` the default and run it on the test set
 (`GEO_SET=testset` works with it unchanged).
