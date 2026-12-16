@@ -1164,6 +1164,30 @@ only one frame answers. Summary: `per_shot[].route_X_frames_label` / `_frames_wi
 With 3 frames, "one frame" is common: the label only says something on shots with 2+ answers.
 On the test set, 44 of 322 B shots (14%) and 33 of 273 V shots (12%) disagree.
 
+### Is the red box behind `not_in_table`? Tested (2026-12-16)
+
+`marking_test.py`: the 285 labelled objects of the native pilot (`geo:692ccc73`, `objsize:cc8afede`),
+both questions asked again with only the marking changed. No ground truth: counts of answers,
+and whether the two questions agree with each other.
+
+| marking | table "none" | free names a red thing (fire hydrant) | free says vehicle, table none | free says vehicle, table vehicle | same table pick as stored |
+|---|---|---|---|---|---|
+| red box (today, asked again) | 114 | 50 (34) | 32 | 42 | 285 |
+| green box | 127 | 49 (31) | 37 | 42 | 259 |
+| blue box | 124 | 47 (30) | 36 | 42 | 262 |
+| red box + close-up without a box | **78** | 46 (35) | **16** | **55** | 230 |
+
+- Asked again, the red box gave the identical answer for all 285: the answers are deterministic.
+- **The box colour is not the cause.** Green and blue give slightly MORE "none", and "fire
+  hydrant" stays (30-31). The fire-hydrant answers sit mostly on SAM 3 "bollard" masks (10-12):
+  short posts the model names hydrants whatever the box.
+- **The close-up helps the table question**: "none" 114 -> 78. 15 earlier picks change, among
+  them 3 `tyre_car` -> `car_sedan` (a wheel's mask read as a whole car: the crop's margin shows the body).
+- Routes with the close-up's answers swapped in (offline, same frames): B frames 47 -> 52, shots
+  26 -> 29 (none lost), `not_in_table` frames 26 -> 18, shot answers moved median 0.5 cm (6 shots
+  > 10 cm); V frames 63 -> 60, shots 31 -> 32, `objects_disagree` 15 -> 19.
+- Not adopted yet: it is a new prompt id (every object asked again, pilot and test set).
+
 ## Dry-scene calibration (2026-11-03)
 
 Question: can SAM 3 + MoGe-2 measure objects of known size correctly? Tested
