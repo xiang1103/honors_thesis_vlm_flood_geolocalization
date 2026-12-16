@@ -1047,6 +1047,24 @@ SAM 3 the top k instead of k fixed times. Referee: SAM 3 on EVERY 10-fps frame o
 - So: candidates stay at fixed times. Where SigLIP could help is per SHOT (which shots are worth
   slicing at all), not per frame -- untested.
 
+**Capping k, offline on the full pilot (2026-12-16).** Today k reaches the cap of 8 in 144 of
+315 slices (`slices:3ff00cb9`, 50 shots; mean 6.2). No rerun: each slice is re-picked from the
+subset of its recorded candidates nearest the evenly spaced times a lower cap would use
+(SAM 3's per-candidate n / px are in `selection.jsonl`). Approximate: the true times differ by up
+to 1/16 of the slice, and the sharpness floor is the cap-8 one.
+
+| cap | SAM 3 calls | slices with a picked frame (cap 8: 228) | same frame as cap 8 | shots with >= 1 picked (cap 8: 45) |
+|---|---|---|---|---|
+| 8 (today) | 1,800 | 228 | 315 | 45 |
+| 5 | 1,371 (-24%) | 226 | 262 | 45 |
+| 4 | 1,164 (-35%) | 219 | 190 | 44 |
+| 3 | 880 (-51%) | 205 | 182 | 43 |
+
+At cap 5, 53 slices keep a different frame; in 37 of the 135 slices picked under both, SAM 3
+ranks the new frame lower (fewer objects or a smaller visible height). What routes B / V answer
+on those changed frames is unmeasured (needs a rerun into its own folders: the frame files are
+named by shot and slice, not by selection id, so a rerun would overwrite cap 8's).
+
 Open: score by the single best object instead of the count (may undo V's extra
 disagreement); whether to make `slices` the default and run it on the test set
 (`GEO_SET=testset` works with it unchanged).
