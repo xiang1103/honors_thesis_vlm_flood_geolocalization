@@ -215,7 +215,7 @@ def main() -> None:
     else:
         copied, deleted = sync_frames(wanted, out / "frames")
     write_json(out / "api" / "videos.json", videos)
-    annotate = server.load_annotate_shots(args.social, args.shots / "frames")
+    annotate = server.load_annotate_shots(args.social, args.shots / "frames", args.videos)
     if args.frames_url:
         annotate["frames_base"] = args.frames_url.rstrip("/")
     write_json(out / "api" / "annotate_shots.json", annotate)
