@@ -1262,6 +1262,46 @@ untouched. Part of `segmenter_id()`, so a new config: native test set **`geo:4b2
 (403, twice, 2026-12-16); stopped by the owner. Resumes from `slices/selection.jsonl`; no geometry
 run on slices yet.
 
+### Wheels named as vehicles: why route V's objects disagree (2026-12-17)
+
+`objects_disagree`: each object in the water gives its own depth (its size - the height showing);
+objects more than 12.5 cm (B: or their own +-) from the frame's centre are outliers, and the frame
+abstains when the outliers hold half the weight or more. On the test set (`geo:4b239b64`) it was B's
+second and V's first reason: B 114 frames, V 464. These are not near misses: most have 6+ usable
+objects, and the shallowest-to-deepest gap is a median 77 cm (B) / 103 cm (V).
+
+- **Wheels sized as cars (V).** SAM 3's `wheel` / `tire` masks are often small, blurry patches; asked
+  "what is in the red box", the VLM names the vehicle ("car", 150 cm) on 551 of them, while the table
+  question picks a tyre on most (`tyre_car` 298). Route V takes the free answer's size, so these wheels
+  read a median 28 cm too deep against their frame (72% outliers). Where V abstained but B answered,
+  the VLM's size for objects B calls `tyre_car` was a median +51 cm over the table's. 364 of V's 464
+  abstaining frames had a B answer: V's sizes, not the geometry, were the problem.
+- **Not the cause:** distance from the camera and object size in pixels (35-50% of objects lie > 12.5 cm
+  from their frame's median at every distance and size). The tolerance is tight against ordinary
+  per-object scatter (`car_sedan`: 39% beyond 12.5 cm).
+- **Smaller:** tyres measured from the hub read shallow (median -13 cm); on V, people without a usable
+  pose read deep.
+
+Offline what-ifs (no GPU), frames / shots answered:
+
+| change | B | V | objects_disagree B / V |
+|---|---|---|---|
+| none | 810 / 350 | 533 / 289 | 114 / 464 |
+| wheel named as a vehicle not measured (V) | 812 / 350 (applied to B too) | 593 / 305 | 110 / 399 |
+| tolerance max(12.5 cm, 15% of depth) | 819 / 351 | 563 / 299 | 105 / 434 |
+| both | 820 / 351 | 616 / 313 | 102 / 376 |
+| hub readings dropped | 816 / 352 (+29 / -23 frames) | 534 / 286 | 96 / 458 |
+
+None of these change the shots answered by any route (373 of 399): every rescued frame's shot already
+had an answer from another route, mostly B.
+
+**Adopted (owner, 2026-12-17): the wheel rule on V / VU only** (`VEHICLE_WORDS`, `WHEEL_PHRASES`,
+abstain `wheel_named_vehicle`). Read time, same config. V frames 533 -> 593, shots 289 -> 305 (20
+gained, 4 lost; 20 of 285 move >= 10 cm); VU 515 -> 591, 285 -> 312. V `objects_disagree` 464 -> 399.
+V within-shot spread median 14.0 -> 11.4 cm. V against B on the same shots: |V - B| median 10.0 ->
+8.7 cm, within 10 cm on 150 of 289 shots (before 137 of 273). Route B unchanged. Previous summary kept as
+`summary_pre-wheelfix.json`. No answer checked against ground truth.
+
 ## Dry-scene calibration (2026-11-03)
 
 Question: can SAM 3 + MoGe-2 measure objects of known size correctly? Tested

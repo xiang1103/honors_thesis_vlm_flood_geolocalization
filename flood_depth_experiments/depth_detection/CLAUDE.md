@@ -18,7 +18,8 @@ overriding another:
   + half the waterline seam, `err_cm`), weighted median as centre, outliers > 12.5 cm AND >
   their own err from it, abstain `objects_disagree` if the kept hold <= half the weight;
   answer = weighted mean +- 1/sqrt(sum w) (2026-12-02; `GEO_COMBINE=median` = the old plain
-  median). V / VU (VLM sizes, no range): plain median, same drop rule.
+  median). V / VU (VLM sizes, no range): plain median, same drop rule. A wheel / tire mask whose free answer names a whole vehicle
+  is not measured on V / VU (`wheel_named_vehicle`, 2026-12-17: it took the car's size).
 - Per shot and route, a label (2026-12-16, `frames_agreement`): `agree` if more than half the answered
   frames are within max(12.5 cm, 20%) of the shot's median, else `disagree`; `one_frame`. Nothing dropped.
 - An object is "in water" if >= 3 of its mask columns have water within `SEAM_PX`

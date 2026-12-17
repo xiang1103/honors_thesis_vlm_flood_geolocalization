@@ -797,6 +797,12 @@ def vlm_size(lab: dict) -> float | None:
 PERSON_WORDS = re.compile(r"\b(person|people|man|men|woman|women|boy|girl|child|children|kid|pedestrian|"
                           r"wader|resident|rescuer|firefighter|worker)\b", re.I)
 WHEEL_WORDS = re.compile(r"\b(wheel|wheels|tire|tires|tyre|tyres)\b", re.I)
+#: Route V / VU (2026-12-17): a SAM 3 wheel / tire mask that the VLM's free answer names as a whole
+#: vehicle ("car", "red car", ~150 cm) is not measured -- the size is the vehicle's, the visible height
+#: the wheel's, so it read a median 28 cm too deep and drove most of V's objects_disagree (doc, "Wheels
+#: named as vehicles"). The table question names the tyre on these; route B is unchanged.
+VEHICLE_WORDS = re.compile(r"\b(car|cars|suv|truck|van|bus|vehicle|sedan|jeep|taxi|pickup|minivan|hatchback)\b", re.I)
+WHEEL_PHRASES = ("wheel", "tire")
 
 
 def wheel_hub(o: dict) -> float | None:
@@ -952,6 +958,9 @@ def ref_objects(s: dict, route: str) -> list[dict]:
         else:
             person = bool(PERSON_WORDS.search(said)) and o["phrase"] == "person"
             wheel = bool(WHEEL_WORDS.search(said))
+            if o["phrase"] in WHEEL_PHRASES and not wheel and VEHICLE_WORDS.search(said):
+                r["why"] = "wheel_named_vehicle"
+                continue
             size = vlm_size(lab)
             if size is None:
                 r["why"] = "no_vlm_size"
