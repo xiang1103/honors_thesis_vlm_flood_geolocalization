@@ -1188,6 +1188,33 @@ and whether the two questions agree with each other.
   > 10 cm); V frames 63 -> 60, shots 31 -> 32, `objects_disagree` 15 -> 19.
 - Not adopted yet: it is a new prompt id (every object asked again, pilot and test set).
 
+**Adopted by the owner, same day: `objsize:9c59acb6`** (`object_sizes.py`: the table question
+gets the red-box photo AND the close-up). Only the table question was asked again; the free
+answer is the same question as before, so it was copied from `objsize:cc8afede` (`free_from` on
+each row), which is why route V/VU do not move. 0 errors on either set.
+
+| set | route | frames answered | shots answered | `not_in_table` frames | `objects_disagree` frames | agree / disagree / one frame |
+|---|---|---|---|---|---|---|
+| pilot, native (46 shots; 285 objects, "none" 114 -> 78) | B | 47 -> 56 | 26 -> 30 | 26 -> 18 | | 11/2/13 -> 14/3/13 |
+| pilot, cap-5 slices (16 shots) | B | 36 -> 42 | 11 -> 12 | 21 -> 16 | | |
+| test set, native (399 shots; 5,111 objects, "none" 1,645 -> 802) | B | 731 -> 745 | 322 -> 326 | 89 -> 62 | 94 -> 101 | 214/44/64 -> 208/51/67 |
+| | BU | 719 -> 733 | 315 -> 325 | 90 -> 60 | 92 -> 96 | 213/37/65 -> 203/48/74 |
+| | V, VU | unchanged (501 / 483) | unchanged (273 / 271) | -- | | unchanged |
+
+- **Test set, the table picks.** 1,421 of 5,111 picks change; 924 objects go from "none" to an
+  entry (car_sedan 316, tyre_car 177, person_adult 94, tyre_suv 57, car_suv_small 56, ...), 81 go
+  the other way. Wheel/car swaps as on the pilot: tyre_car -> car_sedan 44, tyre_suv -> tyre_car 61.
+- **Halving "none" adds few answers** (B +14 frames, +4 shots: 10 gained, 6 lost). Most frames
+  with a newly named object already answered from other objects; a new object more often adds a
+  second, differing reading (`objects_disagree` 94 -> 101).
+- **Shot answers, B, 316 shots answered both times**: 154 unchanged, median move 0.1 cm, >= 10 cm
+  on 53, >= 25 cm on 23. 50 shots change frames-agreement label (agree -> disagree 14, disagree ->
+  agree 11). B's within-shot spread median 12.7 -> 15.6 cm; BU 15.9 -> 15.3 cm. Geometry - VLM C4
+  median B -23.7 -> -24.2 cm.
+- The old-prompt test-set numbers were re-scored offline from the stored answers
+  (`summary()` with the old prompt id); they reproduce the 12-03 table exactly. No answer checked
+  against ground truth.
+
 ## Dry-scene calibration (2026-11-03)
 
 Question: can SAM 3 + MoGe-2 measure objects of known size correctly? Tested
