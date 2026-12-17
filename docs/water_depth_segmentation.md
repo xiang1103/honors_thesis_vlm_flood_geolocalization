@@ -1215,6 +1215,53 @@ each row), which is why route V/VU do not move. 0 errors on either set.
   (`summary()` with the old prompt id); they reproduce the 12-03 table exactly. No answer checked
   against ground truth.
 
+### Water fallback: frames where SAM 3 found no water (2026-12-16)
+
+On the test set (`geo:692ccc73`) 99 of 1,197 frames abstained `no_water` on every route (water < 1%
+of the frame): 92 had no water phrase at all at SAM 3's 0.40 threshold. In those frames "ground"
+covered a median 33% of the frame -- the floodwater was read as road.
+
+**Probe** (the 99 frames, scratch scripts, not in the repo): union of `floodwater`, `flooded road`,
+`flooded street` found water on 84 at threshold 0.20, ~68 at 0.25, 61 at 0.30. Checked by eye on
+contact sheets: the masks are mostly the flooded road. `flooded street` sometimes covers 80-100% of the
+frame (sky, captions included); dropping masks over 80% of the frame lost no frame. The control set
+of "dry" calibration frames could not be used (they come from flood videos), so false positives
+were judged by eye only.
+
+**Rule** (`segment.py`, `Segmenter._water`): when the water phrases cover under 1% of the frame
+(`WATER_MIN_FRAC`), ask the three phrases at 0.25 (`WATER_FALLBACK_THRESHOLD`), drop masks over 80%
+(`WATER_FALLBACK_MAX_FRAC`), use them as water if any remain. Frames with water at 0.40 are
+untouched. Part of `segmenter_id()`, so a new config: native test set **`geo:4b239b64`**, rows carry
+`water_fallback`. Also used by `slice_frames.py`'s frame choice (`water_and_objects`). Rerun:
+2.1 s/frame; object labels `objsize:9c59acb6` (5,111 copied, 591 new objects asked, 22 vehicle types).
+
+| route | frames answered, before -> after | shots answered (of 399) |
+|---|---|---|
+| A | 18 -> 22 | 16 -> 18 |
+| B | 745 -> **810** | 326 -> **350** |
+| BU | 733 -> 800 | 325 -> 348 |
+| V | 501 -> 533 | 273 -> 289 |
+| VU | 483 -> 515 | 271 -> 285 |
+| R | 181 -> 212 | 89 -> 101 |
+| BS | 189 -> 211 | 97 -> 110 |
+
+- 86 of the 99 frames now have water (median 35% of the frame); `no_water` 99 -> 13 on every route.
+- Shots with an answer from any route: **354 -> 373**. Shots with no B frame: 73 -> 49.
+- No shot lost an answer. B: 24 shots gained one; of the 326 answered before, 15 moved (7 by
+  >= 10 cm) because a newly answered frame joined the shot's median. V: 16 gained, 11 moved (2 >= 10 cm).
+- The next blocker in the recovered frames: `objects_disagree` B 101 -> 114, V 418 -> 464; B
+  `no_object_in_water` 118 -> 120. B frames agreement agree / disagree / one frame 208/51/67 ->
+  228/57/65; B within-shot spread median 15.6 -> 15.4 cm.
+- "Before" is `geo:692ccc73` re-scored with `objsize:9c59acb6` (`summary_pre-fallback_objsize9c59.json`;
+  reproduces the 12-16 table above). Older outputs kept: `summary_pre-fallback.json`
+  (`objsize:cc8afede`), `report_pre-fallback.html`, `overlays_native_pre-fallback/`. No answer
+  checked against ground truth.
+
+**Time slices on the test set: started, stopped.** `slice_frames.py` on the 400 shots (selection
+`slices:dd8d861d`, with the fallback) picked frames for 53 shots, then YouTube refused downloads
+(403, twice, 2026-12-16); stopped by the owner. Resumes from `slices/selection.jsonl`; no geometry
+run on slices yet.
+
 ## Dry-scene calibration (2026-11-03)
 
 Question: can SAM 3 + MoGe-2 measure objects of known size correctly? Tested

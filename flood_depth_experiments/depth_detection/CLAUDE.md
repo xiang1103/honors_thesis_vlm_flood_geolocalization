@@ -64,7 +64,7 @@ python3 flood_depth_experiments/depth_detection/calibrate_dry.py --summary     #
 
 | file | what |
 |---|---|
-| `segment.py` | SAM 3 only (Grounding DINO + SAM 2 removed 2026-11-04): water / dry ground / objects masks + every object instance with its phrase |
+| `segment.py` | SAM 3 only (Grounding DINO + SAM 2 removed 2026-11-04): water / dry ground / objects masks + every object instance with its phrase. Water fallback (2026-12-16): when the water phrases cover < 1% of the frame, `floodwater` / `flooded road` / `flooded street` at 0.25, masks > 80% of the frame dropped; rows carry `water_fallback` |
 | `geometry_depth.py` | MoGe-2, plane, gravity, waterline, route A; B/V objects; `ref_objects`, `abstain_reason`, `depth_answer`, `summary`, `vlm_size_check` |
 | `reference_sizes.json` | the size table: 30 entries, top height + range + basis + source + SAM 3 phrases. Edit it and re-run `--summary` -- no GPU rerun |
 | `object_sizes.py` | VLM per object: free (what, top visible, height) and table (which entry, whole table, no phrase; red-box photo + close-up since 2026-12-16) |
@@ -84,7 +84,7 @@ summaries are in their own subfolders / `summary_<name>.json` -- keep them.
 ## Ids and resume
 
 - Geometry rows are keyed by `config_id()` (hash of every geometry setting and
-  `segmenter_id()`); current native `geo:692ccc73` (+ image-edge waterline, 2026-12-02; before: `geo:efa59b30` + frame rulers with MoGe distance for route BS, `geo:c7915b31` + licence-plate and stop-sign parts for route R, `geo:886213d9`, `geo:b50935f3` + UniDepth v2, `geo:c7fd7194`, scan `geo:97b6f4e6`). Changing anything there is a new
+  `segmenter_id()`); current native `geo:4b239b64` (+ SAM 3 water fallback, 2026-12-16; before: `geo:692ccc73` + image-edge waterline, 2026-12-02, `geo:efa59b30` + frame rulers with MoGe distance for route BS, `geo:c7915b31` + licence-plate and stop-sign parts for route R, `geo:886213d9`, `geo:b50935f3` + UniDepth v2, `geo:c7fd7194`, scan `geo:97b6f4e6`). Changing anything there is a new
   config: a full rerun, old rows kept. Readers use the current config only.
 - Object labels are keyed `(id, frame, k, config, prompt_id)`. `k` is the
   object's index in that config's `objects_b`, so labels are only valid for
