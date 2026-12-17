@@ -1406,6 +1406,7 @@ def run(args) -> None:
                     stats["fy_px"] = round(fy, 1)
                     stats["fy_px_u"] = round(fy2, 1)
                     stats["labels"] = masks.labels
+                    stats["water_fallback"] = masks.water_fallback
                     people = [o for o in stats["objects_b"] if o["phrase"] == "person"]
                     for o, kp in zip(people, pose(Image.fromarray(rgb), [o["box"] for o in people])):
                         o["pose"] = kp

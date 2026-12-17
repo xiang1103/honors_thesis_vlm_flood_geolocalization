@@ -39,6 +39,16 @@ QUERIES = {
 PART_QUERY = "license plate. stop sign."
 SAM3_THRESHOLD = 0.40
 MAX_BOXES = 12          # per class
+#: Water fallback (2026-12-16): on the 400-shot test set 99 frames got no water at all -- SAM 3 called
+#: brown / grey floodwater "road" (92 of them: no water phrase scored >= 0.40). When the water query
+#: covers < WATER_MIN_FRAC of the frame (the routes' own no_water cut), these phrases are asked at a
+#: lower threshold. Probed on those 99 frames (doc, "Water fallback"): water on ~70 of them, by eye
+#: mostly the flooded road. "flooded street" sometimes masks the whole scene (sky and captions
+#: included, 0.8-1.0 of the frame): an instance over WATER_FALLBACK_MAX_FRAC is dropped.
+WATER_MIN_FRAC = 0.01
+WATER_FALLBACK = "floodwater. flooded road. flooded street."
+WATER_FALLBACK_THRESHOLD = 0.25
+WATER_FALLBACK_MAX_FRAC = 0.8
 #: Segmenter.zoom: crop = object box + ZOOM_PAD x its size on each side (context for
 #: SAM 3, e.g. the car around a wheel), at least ZOOM_MIN_PAD_PX; masks at ZOOM_PX.
 ZOOM_PAD = 1.0
@@ -49,7 +59,8 @@ ZOOM_MIN_SCORE = 0.5
 
 
 def segmenter_id() -> str:
-    cfg = json.dumps(["sam3", QUERIES, SAM3_THRESHOLD, MAX_BOXES, "parts", PART_QUERY])
+    cfg = json.dumps(["sam3", QUERIES, SAM3_THRESHOLD, MAX_BOXES, "parts", PART_QUERY, "water-fallback",
+                      WATER_MIN_FRAC, WATER_FALLBACK, WATER_FALLBACK_THRESHOLD, WATER_FALLBACK_MAX_FRAC])
     return "sam3:" + hashlib.sha256(cfg.encode()).hexdigest()[:8]
 
 
@@ -62,6 +73,7 @@ class Masks:
     instances: list[tuple[str, float, np.ndarray]]  # every object + wheel instance: (phrase, score, mask)
     labels: dict[str, list[str]]  # class -> the phrases that fired, for the record
     parts: list[tuple[str, float, np.ndarray]] = field(default_factory=list)  # PART_QUERY instances
+    water_fallback: bool = False  # the water mask came from WATER_FALLBACK
 
 
 class Segmenter:
@@ -135,10 +147,22 @@ class Segmenter:
     def _class(self, image, query: str) -> list[tuple[str, float, np.ndarray]]:
         return self.instances(image, [p.strip() for p in query.split(".") if p.strip()])
 
+    def _water(self, image) -> tuple[list[tuple[str, float, np.ndarray]], bool]:
+        """Water instances, and whether they came from the fallback (see WATER_FALLBACK)."""
+        found = self._class(image, QUERIES["water"])
+        hw = image.height * image.width
+        if found and np.logical_or.reduce([m for _, _, m in found]).sum() >= WATER_MIN_FRAC * hw:
+            return found, False
+        phrases = [p.strip() for p in WATER_FALLBACK.split(".") if p.strip()]
+        fb = [x for x in self.instances(image, phrases, threshold=WATER_FALLBACK_THRESHOLD)
+              if x[2].sum() <= WATER_FALLBACK_MAX_FRAC * hw]
+        return (fb, True) if fb else (found, False)
+
     def water_and_objects(self, image) -> tuple[np.ndarray, list[tuple[str, float, np.ndarray]]]:
         """The water mask and object + wheel instances exactly as __call__ makes them, without
         the ground and part queries (slice_frames.py scores many candidate frames with this)."""
-        found = {c: self._class(image, QUERIES[c]) for c in ("water", "object", "wheel")}
+        found = {c: self._class(image, QUERIES[c]) for c in ("object", "wheel")}
+        found["water"] = self._water(image)[0]
         shape = (image.height, image.width)
         objects = np.logical_or.reduce([m for _, _, m in found["object"] + found["wheel"]]
                                        or [np.zeros(shape, bool)])
@@ -147,7 +171,8 @@ class Segmenter:
 
     def __call__(self, image) -> Masks:
         h, w = image.height, image.width
-        found = {c: self._class(image, q) for c, q in QUERIES.items()}
+        found = {c: self._class(image, q) for c, q in QUERIES.items() if c != "water"}
+        found["water"], fallback = self._water(image)
         parts = [x for x in self._class(image, PART_QUERY) if x[2].any()]
 
         def union(c: str) -> np.ndarray:
@@ -161,4 +186,4 @@ class Segmenter:
                      wheels=[m for _, _, m in found["wheel"] if m.any()],
                      instances=[x for x in found["object"] + found["wheel"] if x[2].any()],
                      labels={c: sorted({p for p, _, _ in f}) for c, f in found.items()},
-                     parts=parts)
+                     parts=parts, water_fallback=fallback)
