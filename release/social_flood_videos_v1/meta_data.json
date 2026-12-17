@@ -1,0 +1,23 @@
+{
+ "version": "v1",
+ "generated_at": "2026-12-16T22:30:19+00:00",
+ "built_from": "data/youtube_social_shots.json",
+ "videos": 2088,
+ "shots": 5512,
+ "hours": 14.78,
+ "in_ny": {
+  "true": 1457,
+  "false": 414,
+  "unknown": 217
+ },
+ "in_nyc": {
+  "true": 934,
+  "false": 699,
+  "unknown": 455
+ },
+ "with_gps": 415,
+ "published_years": [
+  "2007",
+  "2026"
+ ]
+}

@@ -227,6 +227,15 @@ with `?start=&end=`, `published_utc`, `orientation`, `flood`, `scene`,
 `social`, `in_ny`, `in_nyc`, `social_prompt_id`, `model`, `labelled_at`).
 Details: `flood_depth_experiments/scene_split/CLAUDE.md`, "Social-media view".
 
+**Public release (owner, 2026-12-16):** `release/make_social_release.py` freezes
+that file into `release/social_flood_videos_<v>/` -- one row per VIDEO
+(`video_id`, `url`, `published_utc`, `in_ny`, `in_nyc`, `lat`, `lon`,
+`shot_count`, `shots: [{shot_id, start_s, end_s, frame_times_s}]`), every
+still-available video. The only labels are `in_ny`/`in_nyc` (for searching NY;
+null = unknown); `lat`/`lon` only from the uploader's own location, else null.
+v1 (2026-12-16): 2,088 videos, 5,512 shots, 1,457 in NY, 415 with GPS. An
+existing version directory is never overwritten. Hosting (HF / Zenodo) undecided.
+
 ## Videos: how flood relevance and New York are decided
 
 Owner's decisions and the reasoning behind them:
@@ -269,6 +278,7 @@ someone has to remember, and never by hand-editing the JSON.
 | `data/youtube_videos.json` | `data/youtube_videos_meta_data.json` | `make_youtube_metadata.py` | `refresh()` at the end of `youtube_scrape.py` |
 | `data/youtube_flood_videos.json` (derived) | `data/youtube_flood_videos_meta_data.json` | `make_youtube_metadata.py` | `export()` in `export_flood_videos.py`, called by `youtube_scrape.py` |
 | `data/youtube_social_shots.json` (derived) | `data/youtube_social_shots_meta_data.json` | `flood_depth_experiments/scene_split/export_social_shots.py` | end of `viewpoint_filter.py`; or run the export alone |
+| `release/social_flood_videos_<v>/videos.json` (frozen release) | `release/social_flood_videos_<v>/meta_data.json` | `release/make_social_release.py` | run by hand per release; never overwrites a version |
 
 Rules:
 
