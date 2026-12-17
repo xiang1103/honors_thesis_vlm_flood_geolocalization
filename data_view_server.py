@@ -589,10 +589,15 @@ ANNOTATE_KEYS = ["shot_id", "video_id", "shot", "start_s", "end_s", "frame_times
                  "orientation", "in_ny", "in_nyc", "published_utc"]
 
 
-def load_annotate_shots(social_file: Path, frames_dir: Path) -> dict:
+def load_annotate_shots(social_file: Path, frames_dir: Path, videos_file: Path = DEFAULT_VIDEOS) -> dict:
     """/api/annotate_shots: the social-media-view flood shots, the set people
-    label with a depth. `has_frames` = the scan kept this video's stills."""
+    label with a depth. `has_frames` = the scan kept this video's stills.
+    Shots of videos that are no longer available (deleted, private) are left
+    out: they cannot play (owner, 2026-12-17; the release drops them too)."""
     rows = json.loads(social_file.read_text(encoding="utf-8")) if social_file.is_file() else []
+    if videos_file.is_file():
+        gone = {v["video_id"] for v in json.loads(videos_file.read_text(encoding="utf-8")) if not v.get("available")}
+        rows = [r for r in rows if r["video_id"] not in gone]
     with_frames = {vid for vid in {r["video_id"] for r in rows} if (frames_dir / vid).is_dir()}
     shots = [{**{k: r.get(k) for k in ANNOTATE_KEYS}, "has_frames": r["video_id"] in with_frames}
              for r in rows]
@@ -635,11 +640,12 @@ class FloodVideoCatalog:
             return self._payload
 
 
-def make_handler(catalog: dict, videos: FloodVideoCatalog, labels: LabelStore):
+def make_handler(catalog: dict, videos: FloodVideoCatalog, labels: LabelStore,
+                 videos_file: Path = DEFAULT_VIDEOS):
     payload = json.dumps(catalog, ensure_ascii=False).encode("utf-8")
     frames_dir = videos.shots_dir / "frames"
     # Read once: the social-view file is regenerated weekly; restart to pick it up.
-    annotate = json.dumps(load_annotate_shots(videos.social_file, frames_dir),
+    annotate = json.dumps(load_annotate_shots(videos.social_file, frames_dir, videos_file),
                           ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
     class ReviewHandler(SimpleHTTPRequestHandler):
@@ -753,7 +759,7 @@ def main() -> None:
     videos = FloodVideoCatalog(args.shots, args.depth, load_video_catalog(args.videos), social_file=args.social)
     summary = catalog["summary"]
     try:
-        server = ThreadingHTTPServer((args.host, args.port), make_handler(catalog, videos, LabelStore(args.labels_dir)))
+        server = ThreadingHTTPServer((args.host, args.port), make_handler(catalog, videos, LabelStore(args.labels_dir), args.videos))
     except OSError as exc:
         if exc.errno == errno.EADDRINUSE:
             parser.error(
