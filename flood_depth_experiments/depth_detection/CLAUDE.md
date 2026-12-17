@@ -67,8 +67,9 @@ python3 flood_depth_experiments/depth_detection/calibrate_dry.py --summary     #
 | `segment.py` | SAM 3 only (Grounding DINO + SAM 2 removed 2026-11-04): water / dry ground / objects masks + every object instance with its phrase |
 | `geometry_depth.py` | MoGe-2, plane, gravity, waterline, route A; B/V objects; `ref_objects`, `abstain_reason`, `depth_answer`, `summary`, `vlm_size_check` |
 | `reference_sizes.json` | the size table: 30 entries, top height + range + basis + source + SAM 3 phrases. Edit it and re-run `--summary` -- no GPU rerun |
-| `object_sizes.py` | VLM per object: free (what, top visible, height) and table (which entry, whole table, no phrase) |
+| `object_sizes.py` | VLM per object: free (what, top visible, height) and table (which entry, whole table, no phrase; red-box photo + close-up since 2026-12-16) |
 | `calibrate_dry.py` | measures known-size objects on non-flood frames: MoGe scale and mask error. `--depth-model depthpro|unidepth` re-measures the moge2 run's frames with another depth model (`calibration/<model>/`), `--compare` puts them side by side; `--native N` re-grabs N of those frames at native resolution (temp download) and does the same in `calibration/native/` (2026-11-18: MoGe-2 tightest; Depth Pro ~0.5x even at 720p; UniDepth ~ MoGe on native); `--zoom` re-segments each instance on a crop (`Segmenter.zoom`) and measures both masks, paired: barely helps, not in the pipeline) |
+| `marking_test.py` | 2026-12-16: the table question under four markings (red / green / blue box, red box + close-up) on the pilot's objects; colour changed nothing, the close-up cut "none" 114 -> 78 |
 | `make_report.py` | the local viewer page |
 | `site_view.py` | test set only: every route's answer per shot / frame / object, both waterlines, + the summaries' checks -> `geometry_testset/site_view.json`, read by data_view's **/depth_test.html** (`data_view_server.py`, overlays + crops served from `geometry_testset/`). Local only (owner, 2026-12-03): `export_site.py` does not copy the page. Re-run after every `--summary` |
 | `slice_frames.py` | frames picked by content (owner, 2026-12-02): the shot cut into ~1 s slices (5-8; 3-4 for shots under 5 s), 3-5 candidates per slice (cap 8 until 2026-12-16; offline test in the doc, "Capping k"), SAM 3 keeps the one with the most objects routes B / V can measure (same test, `wet_columns`), else the slice's centre (`picked: false`). Candidates under 0.5 x the shot's median sharpness are out first (2026-12-03); kept frames are lossless PNG (on JPEG the pipeline's SAM 3 disagreed with selection). The selection id (`selection_id()`) is part of the slices geometry config. Video downloaded to a temp dir, deleted. Output `geometry/slices/` + `selection.jsonl`; then steps 1-4 with `GEO_FRAMES=slices` (own config; `summary_slices.json`, `report_slices.html`). Frames per shot vary: every reader uses `len(frame_paths(shot))`, never a fixed 3. Results: doc, "Frames picked per time slice" |
@@ -88,7 +89,8 @@ summaries are in their own subfolders / `summary_<name>.json` -- keep them.
 - Object labels are keyed `(id, frame, k, config, prompt_id)`. `k` is the
   object's index in that config's `objects_b`, so labels are only valid for
   the config they were made on -- but `object_sizes.py` copies an answer to a new
-  config when shot, frame, frame size, phrase and box are identical (`copied_from`; scan and native). Current prompt `objsize:cc8afede` (adds the vehicle-type question); earlier
+  config when shot, frame, frame size, phrase and box are identical (`copied_from`; scan and native). Current prompt `objsize:9c59acb6` (2026-12-16: the table question also sees a close-up
+  of the object; the free answer is copied from `objsize:cc8afede`, `FREE_SAME_AS`); `objsize:cc8afede` added the vehicle-type question; earlier
   ones (`objsize:5e36938d` anchored, `objsize:f97f4307`) are kept, not scored.
 - Abstain rules and the size table are applied at read time: change them and
   re-run `--summary` + `make_report.py`.

@@ -59,9 +59,16 @@ PROMPT_FREE = (
     "top_height_cm: <how high the top of this object is above the ground it stands on, in centimetres, "
     "one number -- its normal size, as if there were no water>")
 PROMPT_TABLE = (
-    "Look at the object inside the red box in this photo. Which of these is it? "
+    "The first image is a photo with an object inside the red box; the second is a close-up of that object.\n"
+    "Look at the object inside the red box. Which of these is it? "
     "Answer with the letter(s) only.\n{choices}\n"
     "ZZ) none of these, or cannot tell")
+# v5 (owner, 2026-12-16): the table question also gets the close-up (no box). marking_test.py on the
+# pilot: "none" 114 -> 78 of 285 objects, route B 26 -> 29 shots; the box colour changed nothing.
+# Until then (objsize:cc8afede) it saw the red-box photo only. The free question is unchanged, so its
+# answer is copied from the earlier prompt's row of the same object (FREE_SAME_AS; deterministic,
+# measured: 285 of 285 identical when asked again) and only the table question is asked.
+FREE_SAME_AS = "objsize:cc8afede"
 # v1 (objsize:5e36938d, 2026-11-05) named the SAM 3 phrase and offered only that phrase's
 # entries; the pick followed the detector (9 of 15 'bollard' picks were named something
 # else by the free question). v2 offers the whole table and does not name the phrase.
@@ -283,6 +290,14 @@ def main() -> int:
 
     crops = OUT_DIR / img_dir("crops")
     crops.mkdir(parents=True, exist_ok=True)
+    free_prev = {}                       # (id, frame, k) -> the same config's row under FREE_SAME_AS
+    for line in (OUT_DIR / "object_labels.jsonl").read_text(encoding="utf-8").splitlines():
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if r.get("config") == cfg and r.get("prompt_id") == FREE_SAME_AS and "error" not in r and r.get("raw_free"):
+            free_prev[(r["id"], r["frame"], r["k"])] = r
     with (OUT_DIR / "object_labels.jsonl").open("a", encoding="utf-8") as fh:
         for n, (shot, j, rel, o) in enumerate(todo, 1):
             vid, num = shot["id"].split(":")
@@ -303,12 +318,17 @@ def main() -> int:
                 crop = crop.resize((crop.width * zoom, crop.height * zoom), Image.BICUBIC)
                 crop.save(crops / f"{vid}_{num}_{j}_{o['k']}.jpg", quality=90)
 
-                raw_free = vlm.generate_parts([big, PROMPT_FREE])
+                prev = free_prev.get((shot["id"], j, o["k"]))
+                if prev is not None:             # same image, same question: copy, do not ask again
+                    raw_free = prev["raw_free"]
+                    row["free_from"] = FREE_SAME_AS
+                else:
+                    raw_free = vlm.generate_parts([big, PROMPT_FREE])
                 row.update(parse_free(raw_free), raw_free=raw_free)
                 cands = REF_TABLE["entries"]
                 ls = letters(len(cands))
                 choices = "\n".join(f"{l}) {e['label']}" for l, e in zip(ls, cands))
-                raw_table = vlm.generate_parts([big, PROMPT_TABLE.format(choices=choices)])
+                raw_table = vlm.generate_parts([big, crop, PROMPT_TABLE.format(choices=choices)])
                 letter = parse_letter(raw_table, len(cands))
                 row.update(letter=letter, raw_table=raw_table,
                            entry=cands[ls.index(letter)]["id"] if letter in ls else None)

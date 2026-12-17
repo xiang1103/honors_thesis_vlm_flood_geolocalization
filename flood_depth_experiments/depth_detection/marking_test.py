@@ -37,9 +37,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from geometry_depth import OUT_DIR, PROJECT, REF_TABLE, choose_shots, config_id, frame_paths, read_frames, scene_kept  # noqa: E402
-from object_sizes import (MAX_NEW_TOKENS, PROMPT_FREE, PROMPT_TABLE, UPSCALE, UPSCALE_BELOW_PX, VEHICLE_WORDS,  # noqa: E402
+from object_sizes import (MAX_NEW_TOKENS, PROMPT_FREE, UPSCALE, UPSCALE_BELOW_PX, VEHICLE_WORDS,  # noqa: E402
                           letters, parse_free, parse_letter, prompt_id)
 
+PROMPT_TABLE = (                     # the table question as tested (objsize:cc8afede); object_sizes.py
+    "Look at the object inside the red box in this photo. Which of these is it? "     # now uses red_crop
+    "Answer with the letter(s) only.\n{choices}\n"
+    "ZZ) none of these, or cannot tell")
 TEST_DIR = OUT_DIR / "marking_test"
 ANSWERS = TEST_DIR / "answers.jsonl"
 COLOURS = {"red": (255, 0, 0), "green": (0, 255, 0), "blue": (0, 64, 255)}
