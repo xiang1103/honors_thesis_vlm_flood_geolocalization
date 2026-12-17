@@ -5,6 +5,10 @@ from public YouTube videos. The camera is close to the scene and films it
 directly, like a phone held by someone standing there. Most videos are from
 **New York**, and every video says whether it is.
 
+**All videos are from YouTube.** "Social-media view" describes how a shot is
+filmed, not where it was posted: none come from TikTok, Instagram, Facebook or X,
+and a shot can come from any uploader, news channels included.
+
 The dataset contains **no video, images or text**. It holds only YouTube video
 ids and the start and end times of each shot. `download.py` fetches the videos
 from YouTube and cuts the shots and frames on your own machine.
