@@ -10,6 +10,11 @@ needs no server:
       shared/styles.css                                     the news site's stylesheet
       api/images.json                                       MyCoast photos (load_catalog)
       api/videos.json                                       valid flood videos, trimmed
+      annotate.html, annotate.js, annotate.css              the depth annotation page
+      api/annotate_shots.json                               its shots (social-media-view set)
+      api/labels.js                                         its SHARED labels: a Vercel Function
+                                                            over Upstash Redis (data_view_web/
+                                                            functions/labels.js, copied as-is)
       frames/<video_id>/shot<k>_<j>.jpg                     the scan's stills (--frames)
       vercel.json                                           the server's security headers
 
@@ -50,7 +55,10 @@ MARKER = ".data_view_export"
 #: relative to the scan's frames folder (rclone --files-from). Outside the
 #: build so it is never published.
 FRAMES_MANIFEST = PROJECT / "scrape_data" / "site_frames.txt"
-PAGES = ["index.html", "videos.html", "app.js", "videos.js", "gis.css"]
+PAGES = ["index.html", "videos.html", "app.js", "videos.js", "gis.css",
+         "annotate.html", "annotate.js", "annotate.css"]
+#: Vercel Functions: data_view_web/functions/<name> -> site_build/api/<name>.
+FUNCTIONS = ["labels.js"]
 
 #: What videos.js reads; everything else in the server's payload is dropped.
 VIDEO_KEYS = ["video_id", "title", "published", "duration_s", "location", "description",
@@ -105,8 +113,9 @@ def build_photos() -> dict:
     return catalog
 
 
-def build_videos(shots_dir: Path, depth_dir: Path, videos_file: Path) -> dict:
-    videos = server.FloodVideoCatalog(shots_dir, depth_dir, server.load_video_catalog(videos_file))
+def build_videos(shots_dir: Path, depth_dir: Path, videos_file: Path, social_file: Path) -> dict:
+    videos = server.FloodVideoCatalog(shots_dir, depth_dir, server.load_video_catalog(videos_file),
+                                      social_file=social_file)
     catalog = json.loads(videos.payload())
     catalog["items"] = [{k: item[k] for k in VIDEO_KEYS} for item in catalog["items"]]
     for item in catalog["items"]:
@@ -180,6 +189,7 @@ def main() -> None:
     ap.add_argument("--shots", type=Path, default=server.DEFAULT_SHOTS)
     ap.add_argument("--depth", type=Path, default=server.DEFAULT_DEPTH)
     ap.add_argument("--videos", type=Path, default=server.DEFAULT_VIDEOS)
+    ap.add_argument("--social", type=Path, default=server.DEFAULT_SOCIAL)
     args = ap.parse_args()
     out = args.out.resolve()
     prepare_out(out)
@@ -187,11 +197,13 @@ def main() -> None:
     for name in PAGES:
         copy_if_changed(server.STATIC_DIR / name, out / name)
     copy_if_changed(server.SHARED_STYLES, out / "shared" / "styles.css")
+    for name in FUNCTIONS:
+        copy_if_changed(server.STATIC_DIR / "functions" / name, out / "api" / name)
 
     photos = build_photos()
     write_json(out / "api" / "images.json", photos)
 
-    videos = build_videos(args.shots, args.depth, args.videos)
+    videos = build_videos(args.shots, args.depth, args.videos, args.social)
     wanted = wanted_frames(videos, args.frames, args.shots / "frames")
     if args.frames_url:
         videos["frames_base"] = args.frames_url.rstrip("/")
@@ -203,6 +215,10 @@ def main() -> None:
     else:
         copied, deleted = sync_frames(wanted, out / "frames")
     write_json(out / "api" / "videos.json", videos)
+    annotate = server.load_annotate_shots(args.social, args.shots / "frames")
+    if args.frames_url:
+        annotate["frames_base"] = args.frames_url.rstrip("/")
+    write_json(out / "api" / "annotate_shots.json", annotate)
     write_json(out / "vercel.json", vercel_config())
 
     files, size = build_size(out)
@@ -210,7 +226,7 @@ def main() -> None:
     where = f"listed in {FRAMES_MANIFEST} for {args.frames_url}" if args.frames_url else \
         f"{copied:,} copied into the build"
     print(f"photos: {photos['summary']['images']:,}   videos: {vs['videos']:,} "
-          f"({vs['with_depth']:,} with depth)   frames: {len(wanted):,} ({where}; {deleted:,} removed from the build)")
+          f"({vs['with_depth']:,} with depth)   annotate: {annotate['summary']['shots']:,} shots   frames: {len(wanted):,} ({where}; {deleted:,} removed from the build)")
     print(f"build: {out}  {files:,} files, {size / 1e6:,.1f} MB")
     if files > VERCEL_MAX_FILES or size > VERCEL_HOBBY_UPLOAD_MB * 1e6:
         print(f"note: above Vercel's documented CLI limits ({VERCEL_MAX_FILES:,} files; "

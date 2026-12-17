@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Label the water depth of social-media-view flood shots">
+    <meta name="color-scheme" content="dark">
+    <meta name="robots" content="noindex">
+    <title>Annotate flood depth</title>
+    <link rel="stylesheet" href="/shared/styles.css">
+    <link rel="stylesheet" href="gis.css">
+    <link rel="stylesheet" href="annotate.css">
+  </head>
+  <body>
+    <header class="site-header">
+      <nav class="site-nav" aria-label="Dataset pages">
+        <a href="/">MyCoast photos</a>
+        <a href="/videos.html">Flood videos</a>
+        <a href="/annotate.html" aria-current="page">Annotate depth</a>
+      </nav>
+      <div class="header-copy">
+        <p class="eyebrow">VLM flooding dataset · YouTube · social-media-view flood shots</p>
+        <h1>Annotate water depth</h1>
+        <p id="summary" class="lede" aria-live="polite">Loading shots…</p>
+        <p class="browser-note">Open a shot, watch it, and enter how deep the water is <b>in cm</b>, judged
+          against something standing in it (a person, a car, a curb, a door). A single number (<b>40</b>) or a
+          range (<b>30-45</b>). Use <b>Can't tell</b> when nothing shows the depth, and <b>No water</b> when the
+          shot shows no flood water. Labels are shared: everyone sees and can change every label; the latest
+          save wins.</p>
+      </div>
+    </header>
+
+    <main>
+      <section class="control-panel" aria-label="Shot filters">
+        <div class="secondary-filters annotate-filters">
+          <label>
+            <span>Status</span>
+            <select id="statusFilter">
+              <option value="unlabelled">Not labelled yet</option>
+              <option value="labelled">Labelled</option>
+              <option value="depth">Depth given</option>
+              <option value="cant_tell">Can't tell</option>
+              <option value="no_water">No water</option>
+              <option value="all">All shots</option>
+            </select>
+          </label>
+          <label>
+            <span>Location</span>
+            <select id="location">
+              <option value="all">Anywhere</option>
+              <option value="nyc">NYC (5 boroughs)</option>
+              <option value="ny">New York State</option>
+            </select>
+          </label>
+          <label>
+            <span>Orientation</span>
+            <select id="orientation">
+              <option value="all">Any</option>
+              <option value="vertical">Vertical (phone)</option>
+              <option value="landscape">Landscape</option>
+            </select>
+          </label>
+          <label>
+            <span>Order</span>
+            <select id="order">
+              <option value="shuffled">Shuffled for me</option>
+              <option value="newest">Newest upload</option>
+              <option value="recent">Recently labelled</option>
+            </select>
+          </label>
+          <label>
+            <span>Search</span>
+            <input id="search" type="search" placeholder="video id" autocomplete="off">
+          </label>
+          <div class="export-buttons">
+            <span>Export labels</span>
+            <div>
+              <button id="exportCsv" type="button">CSV</button>
+              <button id="exportJson" type="button">JSON</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="results-heading" aria-live="polite">
+        <div>
+          <p id="resultCount">Loading…</p>
+        </div>
+        <span id="pageStatus"></span>
+      </section>
+
+      <section id="shotGrid" class="image-grid annotate-grid" aria-label="Shots"></section>
+      <section id="emptyState" class="empty-state" hidden>
+        <h2>No shots match these filters</h2>
+        <p>Try another filter.</p>
+      </section>
+
+      <nav class="pagination" aria-label="Results pages">
+        <button id="previousPage" type="button">← Previous</button>
+        <span id="paginationStatus"></span>
+        <button id="nextPage" type="button">Next →</button>
+      </nav>
+    </main>
+
+    <dialog id="viewer" class="viewer annotate-viewer">
+      <button id="closeViewer" class="close-button" type="button" aria-label="Close">×</button>
+      <div class="viewer-layout">
+        <div class="viewer-media annotate-media">
+          <div class="player-frame">
+            <iframe id="player" title="YouTube video player" referrerpolicy="strict-origin-when-cross-origin"
+                    allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen"></iframe>
+          </div>
+          <div class="parts-head">
+            <p class="shot-help">This shot, cut into three equal parts. Each picture is a still from its part;
+              click a part to play only that part.</p>
+            <button id="playWhole" type="button" class="part-whole"></button>
+          </div>
+          <div id="viewerFrames" class="annotate-frames"></div>
+        </div>
+        <article class="viewer-details">
+          <div id="viewerBadges" class="badges"></div>
+          <h2 id="viewerTitle"></h2>
+          <p id="viewerCurrent" class="current-label"></p>
+
+          <form id="labelForm" class="label-form" autocomplete="off">
+            <label for="depthInput">Water depth, cm</label>
+            <input id="depthInput" inputmode="decimal" placeholder="e.g. 40 or 30-45">
+            <div class="reference-chips" aria-label="Typical heights">
+              <button type="button" data-cm="10">ankle 10</button>
+              <button type="button" data-cm="15">curb 15</button>
+              <button type="button" data-cm="30">car door sill 30</button>
+              <button type="button" data-cm="33">wheel hub 33</button>
+              <button type="button" data-cm="50">knee 50</button>
+              <button type="button" data-cm="65">tyre top 65</button>
+              <button type="button" data-cm="90">car hood 90</button>
+              <button type="button" data-cm="100">waist 100</button>
+              <button type="button" data-cm="130">chest 130</button>
+            </div>
+            <label for="noteInput">Note (optional)</label>
+            <input id="noteInput" maxlength="500" placeholder="what you judged it against">
+            <div class="label-actions">
+              <button id="saveDepth" type="submit" class="primary">Save depth ↵</button>
+              <button id="saveCantTell" type="button">Can't tell</button>
+              <button id="saveNoWater" type="button">No water</button>
+              <button id="clearLabel" type="button" class="danger">Clear label</button>
+            </div>
+            <p id="formStatus" class="form-status" role="status"></p>
+          </form>
+
+          <div class="viewer-links">
+            <a id="viewerSourceLink" target="_blank" rel="noopener noreferrer">Watch on YouTube ↗</a>
+          </div>
+          <p class="shot-help">Saving moves to the next shot in the list. ← → move without saving (outside the
+            text boxes).</p>
+          <div class="viewer-navigation">
+            <button id="previousShot" type="button" aria-label="Previous shot">←</button>
+            <span id="viewerPosition"></span>
+            <button id="nextShot" type="button" aria-label="Next shot">→</button>
+          </div>
+        </article>
+      </div>
+    </dialog>
+
+    <script src="annotate.js"></script>
+  </body>
+</html>
