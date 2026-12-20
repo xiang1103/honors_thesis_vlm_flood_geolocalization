@@ -1,7 +1,6 @@
 # Flood street-view dataset (`vlm_flood`)
 
-Honors thesis project. The long-term goal is **visual geolocalization of flood
-scenes**: given a street-level image, work out where it was taken. This repo
+This repo
 builds the data for that. It collects flood photos and videos, labels them with
 a local vision-language model (VLM), and runs experiments that estimate how
 deep the water is.
@@ -9,8 +8,6 @@ deep the water is.
 Most of the data is from New York State, except the news photos, which are
 worldwide.
 
-**New here?** Read [What is in the dataset](#what-is-in-the-dataset), then
-[Setup](#setup), then open the [websites](#websites) to see the data.
 
 ## Contents
 
@@ -25,8 +22,6 @@ worldwide.
 - [Water depth experiments](#water-depth-experiments)
 - [Public release](#public-release)
 - [Rules to keep](#rules-to-keep)
-- [Known problems](#known-problems)
-- [What to do next](#what-to-do-next)
 - [Where to read more](#where-to-read-more)
 
 ## How it fits together
@@ -49,13 +44,6 @@ News outlets (29)          scrape.py           ->   text score + VLM + dedupe  -
 
 ## What is in the dataset
 
-> **The data files are not in git.** Only the small `*meta_data.json` summaries
-> and the public release are. The full files are in the working copy on the lab server,
-> `/home/liu47/vlm_flood/data/` and `/home/liu47/vlm_flood/scrape_data/`
-> (about 4.6 GB). Copy both folders if you move the project.
-
-Counts are from 2026-12-20; the metadata files have the details.
-
 | file | one row is | size | metadata |
 |---|---|---|---|
 | `data/youtube_videos.json` | a YouTube video, flood or not (the master list) | 24,867 videos | `data/youtube_videos_meta_data.json` |
@@ -75,17 +63,6 @@ labels. The exact fields of the photo and video records are defined in
 from videos, and all experiment outputs. Some of it takes days to rebuild, so do
 not treat it as scratch space.
 
-### Words used in this repo
-
-| word | meaning |
-|---|---|
-| flood video | text score of at least 0.3 **and** the VLM sees flooding in at least one of YouTube's 3 automatic frames |
-| shot | one continuous camera take inside a video. Its id is `<video_id>:shot<NNN>` |
-| flood shot | a shot where the VLM sees flooding in at least 2 of 3 sampled frames |
-| social-view shot | a flood shot filmed close to the scene and directly. It is about the camera view, not who posted it |
-| `in_ny` / `in_nyc` | in New York State / City: `true`, `false`, or `null` for **unknown** (not the same as `false`) |
-| C1 to C5 | five ways of asking the VLM for the water depth (see [Water depth experiments](#water-depth-experiments)) |
-
 ## Setup
 
 **On the lab server**, everything is installed (except `pycountry`, which only
@@ -95,17 +72,17 @@ not treat it as scratch space.
 conda activate /home/liu47/conda_envs/newEnv_local     # Python 3.10; the base Python will not work
 ```
 
-**On another machine**, there is no `requirements.txt` yet. Main packages, with
-the versions in use:
+**A new environment** (Linux, NVIDIA GPU):
 
-| needed for | packages |
-|---|---|
-| scraping | `requests`, `lxml` 6.1.3, `lxml_html_clean`, `trafilatura` 2.2.0, `shapely` 2.1.2, `pillow` |
-| VLM labelling | `torch` 2.11.0, `torchvision`, `transformers` 5.6.1, `accelerate` 1.13.0, `huggingface_hub` |
-| video download and shot detection | `yt-dlp`, `bgutil-ytdlp-pot-provider`, `deno`, `transnetv2-pytorch`, `ffmpeg-python`, `opencv-python`, and the `ffmpeg` program |
-| depth from geometry | `moge` 3.0.0, `unidepth` 0.1 |
-| maps and scoring | `plotly`, `pandas`, `scikit-learn`, `pycountry` |
-| publishing the site | `rclone`, Node 18 |
+```bash
+conda create -n vlm_flood python=3.10 pip
+conda activate vlm_flood
+pip install -r requirements.txt
+pip install --no-deps -r requirements-geometry.txt   # only for depth_detection/
+```
+
+Also needed, not from pip: `ffmpeg` for video work, and `rclone` and Node 18 to
+publish the site.
 
 **Keys.** Copy `.env.example` to `.env` and fill in what you need. Never commit
 `.env`.
@@ -328,32 +305,6 @@ Then copy `README.md` and `download.py` from v1 and update the numbers.
 - **Update the metadata with the data.** The routine scripts do this for you.
 - **Do not delete `.jsonl` files in `scrape_data/`.** They are either caches that
   are slow to rebuild or work that has not been merged yet.
-
-## Known problems
-
-- **YouTube sometimes blocks this server's downloads** (most recently on
-  2026-12-20). It has cleared by itself before. Do not add more download workers;
-  that caused a block. See
-  [scraping/video_scraping/CLAUDE.md](scraping/video_scraping/CLAUDE.md).
-- **Changing the news prompt does not re-label old images.** Move
-  `verified_images_news.json` away first to start over.
-- **Near-duplicate photos** (cropped or resized) are not detected. Do not use
-  `dedupe.py --drop-near`: it merged different images.
-- **AP photos** cannot be re-checked with the local VLM, because AP blocks our downloads.
-- **35 MyCoast reports** have impossible dates (before 2000). They are listed in
-  the metadata.
-- **`map_countries.py --serve`** uses port 8768, like the main site. Give it
-  another port: `--serve 8767`.
-
-## What to do next
-
-1. Check the flood labels and depth answers against human labels.
-2. Run the street-view check on the MyCoast and other API photos. It only reads
-   news photos today.
-3. Collect MyCoast reports from other states.
-4. Find similar sources: 311 flood complaints, road cameras, Mapillary.
-5. Build a small hand-checked set with GPS to test geolocalization.
-6. Host the public release.
 
 ## Where to read more
 
