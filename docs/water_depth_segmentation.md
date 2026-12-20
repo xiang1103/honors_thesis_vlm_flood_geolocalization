@@ -1302,6 +1302,30 @@ V within-shot spread median 14.0 -> 11.4 cm. V against B on the same shots: |V -
 8.7 cm, within 10 cm on 150 of 289 shots (before 137 of 273). Route B unchanged. Previous summary kept as
 `summary_pre-wheelfix.json`. No answer checked against ground truth.
 
+### The 26 test-set shots with no answer from any route (2026-12-20)
+
+After the water fallback and the wheel rule, 373 of 399 shots have an answer from some route; 26 have
+none. Read per frame (`abstain_reason` on B and V) and by eye on the overlays; the in-water test was
+re-run on the GPU for the doubtful ones. No code changed.
+
+| what the shot shows | shots | examples |
+|---|---|---|
+| something in the water with no size in the table / not a SAM 3 phrase | ~13 | boats with people (4), picnic tables (2), house / mobile home (2), tree trunks (3), poles and sign posts (3), disc-golf basket, porch items |
+| a usable object, measurement fails | ~5 | mailbox and curb `visible_taller_than_size`, downspout `top_hidden` |
+| not usable footage | 4 | social-media screenshot with a tiny inset, Instagram text card (no water even with the fallback), news graphic, lawn with nothing in it |
+| a measurable object excluded | 2 | below |
+
+- **Submerged car (`GHcpnpoHkyU:shot006`)**: SAM 3's water stops 13-15 px below the car's mask, past
+  `SEAM_PX` (6). Widening the seam would also pass people sitting in boats (water 9-17 px below them:
+  the boat is between) and a log read as a concrete barrier, so it is not widened.
+- **Night cars (`hu5s-D93PTs:shot040`)**: they pass the in-water test, but MoGe puts them at ~70 m,
+  past `MAX_RANGE_M` (60), so they are not measured -- reasonable at several cm per pixel.
+- Cars parked beside a flooded street (`Fkp1dr53R3Y`, `EJP_0bP5uFk`) stand on ground: correctly not
+  in water.
+- Possible small gains: a picnic-table entry (~76 cm to the top, 1-2 shots); `VxSY0_iLvOA:shot008`
+  shows a staff gauge with metre marks, which needs a reading method, not a size. Otherwise 373 / 399
+  is near what object sizes can give on this set.
+
 ## Dry-scene calibration (2026-11-03)
 
 Question: can SAM 3 + MoGe-2 measure objects of known size correctly? Tested
