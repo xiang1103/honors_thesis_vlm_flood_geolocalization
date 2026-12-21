@@ -51,16 +51,34 @@ in `local_vlm/__init__.py`, `scene_split/methods.py` and `flood_depth/detect_ref
 | `image_review_web/` | pages of the news review website (served by `image_review_server.py`) |
 | `release/` | frozen public releases of the dataset, and the script that makes them |
 
-Files at the top level: the two website servers, `export_site.py` and
-`deploy_site.sh` (publish the main site), `make_*_metadata.py` (dataset
-summaries), `map_countries.py` (world map of the news). Each folder has a
-`CLAUDE.md` with more detail.
 
 ## Running it
 
 **YouTube**, every Sunday from cron job: `scraping/video_scraping/run_weekly.sh`.
 It scrapes, checks frames for flooding, cuts new videos into shots, labels
 them, estimates depth and publishes the site.
+
+**Flood detection** (videos). Both steps run in the weekly job; to run them
+by hand, one at a time:
+
+```bash
+# 1. Whole videos: the VLM looks at YouTube's 3 automatic frames of each new video.
+#    A flood video = flood words in the text (score >= 0.3) AND flooding seen in at least one frame.
+python3 verification/verify_video_frames.py --limit 30    # try a few first
+python3 verification/verify_video_frames.py               # every frame not yet checked; rebuilds data/youtube_flood_videos.json
+
+# 2. Shots: each flood video up to 5 minutes is downloaded, cut into shots and deleted;
+#    the VLM checks 3 frames per shot. A flood shot = flooding in at least 2 of 3 frames.
+python3 flood_depth_experiments/scene_split/scan_shots.py --limit 3                       # try a few first
+setsid nohup flood_depth_experiments/scene_split/run_scan.sh > /dev/null 2>&1 &         # all, in the background
+tail -f scrape_data/logs/shot-scan.log
+```
+
+Both pick the GPU with the most free memory and skip work already done. Results:
+`flood_visual` on each video in `data/youtube_videos.json`, and the shot ledger
+plus frames in `scrape_data/youtube_shot_scan/`. If YouTube blocks downloads,
+`run_scan.sh` waits and retries every 2 hours; never run several scans at once.
+Photos are not checked for flooding; news photos only get a street-view check (below).
 
 **MyCoast and the other APIs**: `./scraping/update_mycoast.sh`. Use this rather than
 the scraper alone: it also removes duplicates and updates the summary.
