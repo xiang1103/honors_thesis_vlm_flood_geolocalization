@@ -28,12 +28,13 @@ function node(tag, cls, text) {
 }
 const fmt = (v) => (v === null || v === undefined ? "–" : (typeof v === "number" ? +v.toFixed(1) : v));
 const reason = (code) => (code && state.data.reasons[code]) || code || "";
-const wl = () => $("waterline").value;
+// The mid-seam waterline (the edge variant is in the data but not shown).
+const wl = () => "mid";
 const showVlm = () => $("showVlm").checked;
 
 function settings() {
   const read = (k) => { try { return localStorage.getItem("depth_test." + k); } catch { return null; } };
-  for (const id of ["waterline", "band", "routeFilter", "sortOrder"]) {
+  for (const id of ["band"]) {
     const v = read(id);
     if (v && [...$(id).options].some((o) => o.value === v)) $(id).value = v;
   }
@@ -41,7 +42,7 @@ function settings() {
 }
 function save() {
   try {
-    for (const id of ["waterline", "band", "routeFilter", "sortOrder"]) localStorage.setItem("depth_test." + id, $(id).value);
+    for (const id of ["band"]) localStorage.setItem("depth_test." + id, $(id).value);
     localStorage.setItem("depth_test.showVlm", showVlm() ? "1" : "0");
   } catch { /* storage blocked: settings just aren't remembered */ }
 }
@@ -74,49 +75,17 @@ function renderSummary() {
 function fillOptions() {
   const bands = [...new Set(state.data.shots.map((s) => s.band).filter(Boolean))].sort();
   for (const b of bands) $("band").append(new Option(b, b));
-  for (const r of state.data.routes) {
-    $("routeFilter").append(new Option(`route ${rname(r)} answers`, "y:" + r), new Option(`route ${rname(r)} gives no answer`, "n:" + r));
-  }
-  $("routeFilter").append(new Option("B and R both answer", "both:B:R"), new Option("B and BS both answer", "both:B:BS"));
 }
 
 function shotAns(s, r) { return s.shot[wl()][r]; }
-function gap(s, a, b) {
-  const x = shotAns(s, a), y = shotAns(s, b);
-  return x === null || y === null ? -1 : Math.abs(x - y);
-}
-
 function applyFilters() {
-  const band = $("band").value, rf = $("routeFilter").value, q = $("search").value.trim().toLowerCase();
-  let list = state.data.shots.filter((s) => {
-    if (band !== "all" && s.band !== band) return false;
-    if (q && !s.id.toLowerCase().includes(q)) return false;
-    if (rf !== "all") {
-      const [kind, ...rs] = rf.split(":");
-      const has = (r) => shotAns(s, r) !== null && shotAns(s, r) !== undefined;
-      if (kind === "y" && !has(rs[0])) return false;
-      if (kind === "n" && has(rs[0])) return false;
-      if (kind === "both" && !rs.every(has)) return false;
-    }
-    return true;
-  });
-  const sort = $("sortOrder").value;
-  const b = (s) => shotAns(s, "B");
-  const by = {
-    id: (x, y) => x.id.localeCompare(y.id),
-    b_desc: (x, y) => (b(y) ?? -1e9) - (b(x) ?? -1e9),
-    b_asc: (x, y) => (b(x) ?? 1e9) - (b(y) ?? 1e9),
-    br: (x, y) => gap(y, "B", "R") - gap(x, "B", "R"),
-    bv: (x, y) => gap(y, "B", "V") - gap(x, "B", "V"),
-    bbs: (x, y) => gap(y, "B", "BS") - gap(x, "B", "BS"),
-    routes: (x, y) => count(y) - count(x),
-  };
-  list = list.slice().sort(by[sort] || by.id);
-  state.list = list;
-  state.page = Math.min(state.page, Math.max(0, Math.ceil(list.length / PAGE_SIZE) - 1));
+  const band = $("band").value, q = $("search").value.trim().toLowerCase();
+  state.list = state.data.shots
+    .filter((s) => (band === "all" || s.band === band) && (!q || s.id.toLowerCase().includes(q)))
+    .sort((x, y) => x.id.localeCompare(y.id));
+  state.page = Math.min(state.page, Math.max(0, Math.ceil(state.list.length / PAGE_SIZE) - 1));
   renderShots();
 }
-function count(s) { return state.data.routes.filter((r) => shotAns(s, r) !== null).length; }
 
 // ---------- shot cards ----------
 
@@ -236,8 +205,7 @@ function renderShots() {
   const part = list.slice(state.page * PAGE_SIZE, (state.page + 1) * PAGE_SIZE);
   $("shotList").replaceChildren(...part.map(shotCard));
   $("emptyState").hidden = list.length > 0;
-  $("resultCount").textContent = `${list.length} of ${state.data.shots.length} shots · waterline: `
-    + (wl() === "mid" ? "mid-seam" : "image edge");
+  $("resultCount").textContent = `${list.length} of ${state.data.shots.length} shots`;
   $("paginationStatus").textContent = `Page ${state.page + 1} of ${pages}`;
   $("previousPage").disabled = state.page === 0;
   $("nextPage").disabled = state.page >= pages - 1;
@@ -261,7 +229,7 @@ async function main() {
   state.data = await res.json();
   fillOptions();
   settings();
-  for (const id of ["waterline", "band", "routeFilter", "sortOrder", "showVlm"]) {
+  for (const id of ["band", "showVlm"]) {
     $(id).addEventListener("change", () => { state.page = 0; rerender(); });
   }
   $("search").addEventListener("input", () => { state.page = 0; applyFilters(); });
