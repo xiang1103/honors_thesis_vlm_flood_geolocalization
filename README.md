@@ -71,7 +71,7 @@ a flood shot. Results and frames go to `scrape_data/youtube_shot_scan/`.
 **MyCoast and the other APIs**: `./scraping/update_mycoast.sh`. Use this rather than
 the scraper alone: it also removes duplicates and updates the summary.
 
-**News**:
+**News (unused)**:
 
 ```bash
 python3 scraping/scrape.py --outlets all                                    # crawl

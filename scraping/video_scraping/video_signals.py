@@ -5,8 +5,8 @@ for New York, its channel and coordinates. Neither drops anything: every video
 is written with its labels, and a reader picks the cut. Design and the
 reasoning behind each rule: scraping/video_scraping/design.md.
 
-  score_flood_text(...)  signal 1 -- `flood_text_score` 0.0-1.0 and the
-                         matched terms (`flood_text_hits`) so it can be audited.
+  score_flood_text(...)  `flood_text_score` 0.0-1.0 and the matched terms
+                         (the terms are not stored; re-run this to audit a score).
                          Says the video is ABOUT a flood, not that flooding is
                          visible; that is the VLM's job on the thumbnails.
   label_new_york(...)    `in_ny`, `in_nyc`, `ny_basis`, `ny_places`.
@@ -69,7 +69,7 @@ SOFT_NEGATIVE = re.compile(
     r"caught\s+on\s+camera\s+compilation|you\s+won'?t\s+believe)\b",
     re.I)
 
-#: `flood_text_relevant` = score >= this. Owner's choice, 2026-10-06 (was an
+#: A video counts as about a flood when score >= this. Owner's choice, 2026-10-06 (was an
 #: unstored 0.4 in reports). Changing it needs no API search: re-run
 #: `youtube_scrape.py --no-search` to relabel every video (~1 unit / 50 videos).
 FLOOD_TEXT_THRESHOLD = 0.3
