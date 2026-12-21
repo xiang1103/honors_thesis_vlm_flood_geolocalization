@@ -207,9 +207,6 @@ function shotCard(s) {
   const card = node("article", "dt-card");
   const head = node("div", "dt-head");
   head.append(node("h2", "", s.id));
-  const meta = [s.band, s.orientation, s.in_nyc ? "NYC" : s.in_ny ? "New York" : null,
-    s.start_s !== null ? `${fmt(s.start_s)}–${fmt(s.end_s)} s` : null].filter(Boolean).join(" · ");
-  head.append(node("span", "why", meta));
   if (s.source_url) {
     const a = node("a", "", "Watch on YouTube ↗");
     a.href = s.source_url; a.target = "_blank"; a.rel = "noopener noreferrer";
@@ -217,15 +214,6 @@ function shotCard(s) {
   }
   card.append(head);
 
-  card.append(node("p", "dt-row-label", "Shot answer per route, cm"));
-  const chips = node("div", "dt-chips");
-  for (const r of shownRoutes(state.data.routes, (r) => shotAns(s, r) !== null)) {
-    const v = shotAns(s, r);
-    const c = node("span", "dt-chip" + (v === null ? " none" : ""));
-    c.append(node("b", "", rname(r)), v === null ? "–" : `${fmt(v)}`);
-    chips.append(c);
-  }
-  card.append(chips);
   if (showVlm()) {
     card.append(node("p", "dt-row-label", "VLM's direct answers (C1 per frame below)"));
     const vc = node("div", "dt-chips");
