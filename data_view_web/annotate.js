@@ -447,7 +447,7 @@ ui.labelForm.addEventListener("submit", (event) => {
 ui.saveCantTell.addEventListener("click", () => save({ kind: "cant_tell", note: ui.noteInput.value }));
 ui.saveNoWater.addEventListener("click", () => save({ kind: "no_water", note: ui.noteInput.value }));
 ui.clearLabel.addEventListener("click", () => {
-  if (state.labels[currentShot().shot_id] && confirm("Remove this shot's label for everyone?")) save(null);
+  if (state.labels[currentShot().shot_id]) save(null);
 });
 ui.playWhole.addEventListener("click", () => currentShot() && playShot(currentShot()));
 ui.previousShot.addEventListener("click", () => move(-1));
