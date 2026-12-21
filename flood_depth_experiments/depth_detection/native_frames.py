@@ -2,7 +2,7 @@
 """Re-extract the pilot's frames at the video's own resolution (up to 720p).
 
 The shot scan keeps only 320-px frames, and resolution is the main limit on
-routes B/V (docs/water_depth_segmentation.md). This downloads each pilot video
+routes B/V (depth_detection/CLAUDE.md). This downloads each pilot video
 once (youtube_download.downloaded: a temporary file, deleted when done -- the
 root CLAUDE.md's transient-bytes rule), grabs the SAME timestamps the scan
 used (from the scan ledger), and saves them as JPEG, experiment only:

@@ -59,7 +59,6 @@ def reference_table() -> str:
 
 THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 UNTERMINATED_THINK_RE = re.compile(r"<think>.*\Z", re.DOTALL | re.IGNORECASE)
-ANSWER_RE = re.compile(r"\b(L\s?[0-5]|X)\b", re.IGNORECASE)
 #: One standalone depth answer: an optional lead-in ("about", "Depth:"), a
 #: number, optionally "-" / "to" and a second number, and an optional unit.
 #: No unit means cm. Any width is accepted (owner, 2026-10-21: an answer
@@ -70,22 +69,6 @@ DEPTH_ANSWER_RE = re.compile(
     r"^\W*(?:(?:approximately|approx\.?|about|around|roughly|estimated|estimate|depth|answer)\W*)*"
     rf"~?\s*{_NUM}\s*{_UNIT}\s*(?:(?:-|–|—|to)\s*~?\s*{_NUM}\s*{_UNIT})?\W*$",
     re.IGNORECASE)
-
-
-def parse_level(text: str) -> str | None:
-    """The model's final level ("L0".."L5" or "X"), or None if none is given.
-
-    Same discipline as local_vlm.backend.parse_answer: strip thinking, take the
-    LAST match (an earlier one is the model restating the scale). A bare digit
-    is NOT accepted -- "15 cm" must not parse as L1.
-    """
-    body = THINK_BLOCK_RE.sub(" ", text)
-    body = UNTERMINATED_THINK_RE.sub(" ", body)
-    matches = ANSWER_RE.findall(body)
-    if not matches:
-        return None
-    last = matches[-1].upper().replace(" ", "")
-    return last if last in ANSWERS else None
 
 
 def _cm(number: str, unit: str | None) -> float:

@@ -302,7 +302,7 @@ def main() -> int:
             "Mid-seam: <a href='report.html'>report.html</a></p>"),
            f"<p class='muted'>{WHICH_SHOTS}, 3 frames each; MoGe-2 for 3D, SAM 3 for masks. "
            "No answer is checked against ground truth -- they are shown side by side for people to judge. "
-           "Design: docs/water_depth_segmentation.md.</p>"
+           "</p>"
            "<ul class='muted'><li><b>A</b> -- water level minus the dry-ground plane, where water touches objects.</li>"
            "<li><b>B</b> -- for each object standing in water: its height from the size table (the VLM says which "
            "entry it is) minus the part visible above the water.</li>"

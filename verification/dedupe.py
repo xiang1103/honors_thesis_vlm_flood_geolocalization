@@ -101,10 +101,6 @@ def keep_rank(row: dict[str, Any]) -> tuple:
     )
 
 
-def hamming(a: str, b: str) -> int:
-    return (int(a, 16) ^ int(b, 16)).bit_count()
-
-
 def near_duplicate_clusters(items: list[tuple[str, str]], max_distance: int
                             ) -> dict[str, str]:
     """Group keys whose dHashes are within `max_distance`, via union-find.

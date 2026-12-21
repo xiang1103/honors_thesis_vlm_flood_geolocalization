@@ -459,7 +459,7 @@ def build_record(item: dict[str, Any], labeller: Labeller,
     recorded = utc_iso(rd.get("recordingDate"))
     score, _hits = signals.score_flood_text(title, tags, description, sn.get("categoryId"))
     ny = signals.label_new_york(text, sn.get("channelTitle"), labeller.gazetteer,
-                                coord_ny, coord_nyc, None)
+                                coord_ny, coord_nyc)
 
     rec = {
         "video_id": vid,

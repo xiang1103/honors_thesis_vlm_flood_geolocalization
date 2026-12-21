@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Water depth from geometry + segmentation -- the 50-shot pilot.
 
-Design and reasoning: docs/water_depth_segmentation.md (read it first). Per
+Overview: depth_detection/CLAUDE.md (read it first). Per
 frame:
 
   1. MoGe-2 (Ruicheng/moge-2-vitl-normal): a metric 3D point and a surface

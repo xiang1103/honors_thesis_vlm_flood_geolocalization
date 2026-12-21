@@ -12,7 +12,6 @@ reasoning behind each rule: scraping/video_scraping/design.md.
   label_new_york(...)    `in_ny`, `in_nyc`, `ny_basis`, `ny_places`.
                          `None` means unknown -- the common case -- and is not
                          the same as False.
-  match_flood_event(...) signal 2 -- the known NY flood an upload follows.
   ai_text_hits(...)      the uploader's own words say the PICTURES are AI-made
                          (or a "What if..." scenario); computed when read, not
                          stored. A flood video needs none (export_flood_videos).
@@ -24,7 +23,6 @@ from __future__ import annotations
 
 import re
 import sys
-from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -369,8 +367,7 @@ class Gazetteer:
 
 
 def label_new_york(text: str, channel_title: str | None, gazetteer: Gazetteer,
-                   coord_in_ny: bool | None, coord_in_nyc: bool | None,
-                   event_date: str | None) -> dict[str, Any]:
+                   coord_in_ny: bool | None, coord_in_nyc: bool | None) -> dict[str, Any]:
     """`in_ny`, `in_nyc`, `ny_basis`, `ny_places` for one video.
 
     Precedence, strongest first:
@@ -379,8 +376,7 @@ def label_new_york(text: str, channel_title: str | None, gazetteer: Gazetteer,
       tri-state NYC channel -> in_ny True unless the text names elsewhere
       text names elsewhere and nothing NY -> in_ny False
       otherwise None
-    `coord_in_ny` is None when the video has no coordinates. The event date is
-    recorded in `ny_basis` as corroboration and never decides anything alone.
+    `coord_in_ny` is None when the video has no coordinates.
     """
     basis: list[str] = []
     channel = channel_title or ""
@@ -396,8 +392,6 @@ def label_new_york(text: str, channel_title: str | None, gazetteer: Gazetteer,
         basis.append("gazetteer")
     if ny_only_channel or tristate_channel:
         basis.append("channel")
-    if event_date:
-        basis.append("event_date")
 
     if coord_in_ny is not None:
         in_ny: bool | None = coord_in_ny
@@ -423,10 +417,10 @@ def label_new_york(text: str, channel_title: str | None, gazetteer: Gazetteer,
 
 
 # --------------------------------------------------------------------------
-# Signal 2: known flood events
+# Known New York flood dates (the search plan searches around each one)
 # --------------------------------------------------------------------------
 
-#: Major NY floods, by local date. MyCoast days are added at run time.
+#: Major NY floods, by local date.
 NY_FLOOD_EVENTS = {
     "2011-08-28": "Hurricane Irene",
     "2011-09-08": "Tropical Storm Lee",
@@ -437,40 +431,3 @@ NY_FLOOD_EVENTS = {
     "2023-09-29": "NYC flash flood",
     "2024-08-19": "Long Island flash flood",
 }
-#: An upload this many days after an event is still "about" it.
-EVENT_WINDOW_DAYS = 3
-#: A MyCoast day counts as an event with at least this many reports (96 days
-#: as of 2026-10-05; at 3 it is 193, mostly ordinary king-tide reporting).
-MYCOAST_EVENT_MIN_REPORTS = 5
-
-
-def flood_event_days(mycoast_rows: Iterable[dict[str, Any]]) -> dict[str, str]:
-    """Local date -> event name: the hand list plus busy MyCoast days."""
-    per_day: dict[str, int] = {}
-    for row in mycoast_rows:
-        day = (row.get("local_time") or "")[:10]
-        if day >= "2000":                     # pre-2000 MyCoast dates are errors
-            per_day[day] = per_day.get(day, 0) + 1
-    events = {d: f"MyCoast: {n} NY reports" for d, n in per_day.items()
-              if n >= MYCOAST_EVENT_MIN_REPORTS}
-    events.update(NY_FLOOD_EVENTS)
-    return events
-
-
-def match_flood_event(when_utc: str | None, events: dict[str, str]) -> str | None:
-    """The latest event day on or up to EVENT_WINDOW_DAYS before `when_utc`.
-
-    Compared on the UTC date: an evening upload in New York is already the
-    next day in UTC, which the window absorbs.
-    """
-    if not when_utc:
-        return None
-    try:
-        day = date.fromisoformat(when_utc[:10])
-    except ValueError:
-        return None
-    for back in range(EVENT_WINDOW_DAYS + 1):
-        d = (day - timedelta(days=back)).isoformat()
-        if d in events:
-            return d
-    return None

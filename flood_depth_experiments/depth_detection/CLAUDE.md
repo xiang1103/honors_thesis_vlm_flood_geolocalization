@@ -46,7 +46,6 @@ Environment switches: `GEO_SET=testset` (the 400-shot test set,
 | `native_frames.py`, `slice_frames.py` | re-grab frames at native resolution / pick frames by content |
 | `calibrate_dry.py` | measures known-size objects on dry scenes (MoGe vs Depth Pro vs UniDepth) |
 | `make_report.py`, `site_view.py` | local report page; data for `/depth_test.html` |
-| `marking_test.py`, `siglip_test.py` | one-off experiments |
 
 ## Rules and traps
 

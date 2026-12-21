@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scene filter: is a shot a direct camera view of one real scene?
 
-Why (docs/water_depth_segmentation.md, "Dry-scene calibration"): MoGe-2
+Why (measured by the dry-scene calibration, calibrate_dry.py): MoGe-2
 assumes one real scene seen through one lens. A TV studio with flood footage
 on a screen behind the presenter, picture-in-picture, a phone or monitor
 filmed by another camera, or a view through a windscreen with the dashboard
