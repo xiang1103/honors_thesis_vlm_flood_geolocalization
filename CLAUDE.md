@@ -10,11 +10,9 @@ water-depth experiments. Human overview: `README.md`. Each folder has its own
 
 - **Videos (YouTube)** are the main active pipeline: weekly cron, shot scan,
   social-view shots, water depth, public release.
-- **MyCoast and sources like it** are the preferred photo sources: citizen or
-  agency reports with a structured API, GPS + time per record, photos taken at
-  ground level. Ideas to probe: other MyCoast states, 311 flood complaints,
-  spotter reports, DOT road cameras, Mapillary.
-- **News crawl**: kept as a supplement. Do not extend it unless asked.
+- **MyCoast / API photos, news articles and country labels are outdated**
+  (owner, 2026-12-21): their data stays (the site shows MyCoast) but they are
+  no longer scraped or extended. News code is in `news_legacy/`.
 - "Street-view" means Google-Street-View-like geometry: camera at person or
   vehicle height, road surface in view, recognisable surroundings. A caption
   saying "street" describes the event, not the camera; never infer geometry
