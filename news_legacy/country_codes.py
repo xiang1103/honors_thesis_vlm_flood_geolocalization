@@ -8,8 +8,8 @@ perfect at codes, and re-running this over an existing result file takes
 seconds and no GPU. So an alias added by hand is one re-run away from being
 applied to every article, instead of an hour of inference.
 
-    python3 verification/make_iso_table.py                     # once
-    python3 verification/country_codes.py data/map_view/article_countries.json
+    python3 news_legacy/make_iso_table.py                     # once
+    python3 news_legacy/country_codes.py data/map_view/article_countries.json
 
 The cascade, first hit wins, per country:
 
@@ -176,7 +176,7 @@ def load_resolver(table_path: Path = DEFAULT_TABLE,
     if not table_path.exists():
         raise SystemExit(
             f"{table_path} is missing. Generate it first:\n"
-            f"    pip install pycountry && python3 verification/make_iso_table.py"
+            f"    pip install pycountry && python3 news_legacy/make_iso_table.py"
         )
     with table_path.open("r", encoding="utf-8") as handle:
         table = json.load(handle)

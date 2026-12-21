@@ -8,15 +8,21 @@ needs no server:
     site_build/
       index.html, videos.html, app.js, videos.js, gis.css   data_view_web/, as-is
       shared/styles.css                                     the news site's stylesheet
-      api/images.json                                       MyCoast photos (load_catalog)
-      api/videos.json                                       valid flood videos, trimmed
+      data/images.json                                      MyCoast photos (load_catalog)
+      data/videos.json                                      valid flood videos, trimmed
       annotate.html, annotate.js, annotate.css              the depth annotation page
-      api/annotate_shots.json                               its shots (social-media-view set)
+      data/annotate_shots.json                              its shots (social-media-view set)
       api/labels.js                                         its SHARED labels: a Vercel Function
                                                             over Upstash Redis (data_view_web/
                                                             functions/labels.js, copied as-is)
       frames/<video_id>/shot<k>_<j>.jpg                     the scan's stills (--frames)
-      vercel.json                                           the server's security headers
+      vercel.json                                           the server's security headers, and
+                                                            /api/<name>.json -> /data/<name>.json
+
+The pages fetch /api/<name>.json, as from the local server. On Vercel the data
+files cannot live in api/: once api/ holds a Function, Vercel treats the whole
+folder as Functions and serves none of its static files (404). So they are
+written to data/ and vercel.json rewrites the /api/ addresses to them.
 
 It reuses the server's own loaders, so the published copy shows exactly what
 `python3 data_view_server.py` shows on the day it is built.
@@ -59,6 +65,9 @@ PAGES = ["index.html", "videos.html", "app.js", "videos.js", "gis.css",
          "annotate.html", "annotate.js", "annotate.css"]
 #: Vercel Functions: data_view_web/functions/<name> -> site_build/api/<name>.
 FUNCTIONS = ["labels.js"]
+#: The pages' data files, served at /api/<name>.json through a rewrite (see top).
+DATA_DIR = "data"
+DATA_FILES = ["images.json", "videos.json", "annotate_shots.json"]
 
 #: What videos.js reads; everything else in the server's payload is dropped.
 VIDEO_KEYS = ["video_id", "title", "published", "duration_s", "location", "description",
@@ -167,9 +176,12 @@ def vercel_config() -> dict:
         "headers": [
             {"source": "/(.*)", "headers": headers},
             {"source": "/api/(.*)", "headers": [{"key": "Cache-Control", "value": "no-cache"}]},
+            {"source": f"/{DATA_DIR}/(.*)", "headers": [{"key": "Cache-Control", "value": "no-cache"}]},
             {"source": "/frames/(.*)",
              "headers": [{"key": "Cache-Control", "value": "public, max-age=604800"}]},
         ],
+        "rewrites": [{"source": f"/api/{name}", "destination": f"/{DATA_DIR}/{name}"}
+                     for name in DATA_FILES],
     }
 
 
@@ -201,7 +213,9 @@ def main() -> None:
         copy_if_changed(server.STATIC_DIR / "functions" / name, out / "api" / name)
 
     photos = build_photos()
-    write_json(out / "api" / "images.json", photos)
+    for name in DATA_FILES:                     # older builds wrote them into api/
+        (out / "api" / name).unlink(missing_ok=True)
+    write_json(out / DATA_DIR / "images.json", photos)
 
     videos = build_videos(args.shots, args.depth, args.videos, args.social)
     wanted = wanted_frames(videos, args.frames, args.shots / "frames")
@@ -214,11 +228,11 @@ def main() -> None:
         copied, deleted = sync_frames({}, out / "frames")     # none in the build itself
     else:
         copied, deleted = sync_frames(wanted, out / "frames")
-    write_json(out / "api" / "videos.json", videos)
+    write_json(out / DATA_DIR / "videos.json", videos)
     annotate = server.load_annotate_shots(args.social, args.shots / "frames", args.videos)
     if args.frames_url:
         annotate["frames_base"] = args.frames_url.rstrip("/")
-    write_json(out / "api" / "annotate_shots.json", annotate)
+    write_json(out / DATA_DIR / "annotate_shots.json", annotate)
     write_json(out / "vercel.json", vercel_config())
 
     files, size = build_size(out)

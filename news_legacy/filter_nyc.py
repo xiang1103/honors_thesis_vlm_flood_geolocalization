@@ -26,7 +26,7 @@ lost just because its article was about somewhere else.
 Everything kept is written to ``data/news/nyc_scraped_images.json``, articles and
 images together.
 
-    python3 verification/filter_nyc.py --device-map cuda:0
+    python3 news_legacy/filter_nyc.py --device-map cuda:0
 """
 
 from __future__ import annotations

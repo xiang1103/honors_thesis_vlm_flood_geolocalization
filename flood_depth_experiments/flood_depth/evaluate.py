@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Score every condition: against human labels when they exist, label-free always.
 
-Inputs (all in scrape_data/experiments/flood_depth/):
-  items.jsonl         the benchmark items (sample_items.py)
-  predictions.jsonl   model answers (run_conditions.py)
-  labels.jsonl        human labels, OPTIONAL -- format in PLAN.md, "Label file":
+Inputs (in scrape_data/experiments/flood_depth/):
+  full_5cm/answers_*.jsonl   run_all.py's answers, every shot (--full-dir to change)
+  labels.jsonl               human labels, OPTIONAL -- format in PLAN.md, "Label file":
                       {"item_id", "level": "L0".."L5" | "X", "annotator", "labelled_at", ...}
 
 A "system" is one (condition, prompt_id, model, thinking); each is scored on
@@ -25,7 +24,6 @@ With legacy labels (items whose gold label is a level, L0-L5):
     python3 flood_depth_experiments/flood_depth/evaluate.py
     python3 flood_depth_experiments/flood_depth/evaluate.py --split-scheme video_hash --split test
     python3 flood_depth_experiments/flood_depth/evaluate.py --annotator alice      # one annotator as gold
-    python3 flood_depth_experiments/flood_depth/evaluate.py --full     # run_all.py's compact answers, every shot
     python3 flood_depth_experiments/flood_depth/evaluate.py --scene all   # include scene-filtered shots
 
 Scene filter (scene_split/scene_filter.py): shots labelled studio, screen,
@@ -48,12 +46,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "scene_split"))
 from levels import ANSWERS, ORDINAL, UNKNOWN, interval_cm, level_index, parse_depth_range, within_5cm  # noqa: E402
-from run_conditions import read_predictions  # noqa: E402
-from sample_items import OUT_DIR, read_items  # noqa: E402
+from sample_items import OUT_DIR  # noqa: E402
 import splits  # noqa: E402
 
 LABELS_FILE = OUT_DIR / "labels.jsonl"
-RESULTS_FILE = OUT_DIR / "results.json"           # pilot; --full writes full/results.json
 
 
 # -- labels -------------------------------------------------------------------
@@ -197,23 +193,18 @@ def system_name(p: dict) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--items", type=Path, default=OUT_DIR / "items.jsonl")
     ap.add_argument("--labels", type=Path, default=LABELS_FILE)
     ap.add_argument("--annotator", default=None, help="use this annotator's labels as gold")
     ap.add_argument("--split-scheme", default="all", help="all | video_hash | file:<path> (see splits.py)")
     ap.add_argument("--split-ratios", default=",".join(map(str, splits.DEFAULT_RATIOS)))
     ap.add_argument("--split", default=None, help="score only this split (e.g. test)")
-    ap.add_argument("--full", action="store_true", help="score run_all.py's compact answers (every shot)")
-    ap.add_argument("--full-dir", type=Path, default=OUT_DIR / "full")
+    ap.add_argument("--full-dir", type=Path, default=OUT_DIR / "full_5cm",
+                    help="run_all.py's output folder; results.json is written there")
     ap.add_argument("--scene", default="real", choices=["real", "all"],
                     help="real = leave out shots the scene filter flags (default); all = every shot")
     args = ap.parse_args()
 
-    if args.full:
-        all_preds, items = compact_predictions(args.full_dir)
-    else:
-        items = read_items(args.items)
-        all_preds = list(read_predictions().values())
+    all_preds, items = compact_predictions(args.full_dir)
     split_of = splits.assign(items, args.split_scheme, tuple(float(x) for x in args.split_ratios.split(",")))
     if args.split:
         items = [it for it in items if split_of[it["item_id"]] == args.split]
@@ -309,7 +300,7 @@ def main() -> int:
     for pair, s in iaa.items():
         print(f"  annotators {pair}: {s}")
 
-    results_file = args.full_dir / "results.json" if args.full else RESULTS_FILE
+    results_file = args.full_dir / "results.json"
     results_file.parent.mkdir(parents=True, exist_ok=True)
     tmp = results_file.with_suffix(".json.tmp")
     with tmp.open("w", encoding="utf-8") as fh:

@@ -29,10 +29,12 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 
-PROJECT_DIR = Path(__file__).resolve().parent
+PROJECT_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_RESULTS = PROJECT_DIR / "data" / "news" / "verified_images_news.json"
 DEFAULT_NYC_FILE = PROJECT_DIR / "data" / "news" / "nyc_scraped_images.json"
-STATIC_DIR = PROJECT_DIR / "image_review_web"
+STATIC_DIR = Path(__file__).resolve().parent / "image_review_web"
+#: Shared with the main site (data_view_web), which owns it.
+SHARED_STYLES = PROJECT_DIR / "data_view_web" / "shared" / "styles.css"
 
 #: Bump when the shape of `review_id()` changes. The browser stores this
 #: alongside the decisions it saved, so a future change is detected and
@@ -48,7 +50,7 @@ NYC_LABELS = ("nyc", "nyc_metro_not_nyc")
 def review_id(article_url: str, image_url: str) -> str:
     """Identity of one image-in-one-article, for HUMAN review decisions.
 
-    Domain-separated on purpose. `verification/verify_images_vlm.py`'s make_occurrence_id()
+    Domain-separated on purpose. `news_legacy/verify_images_vlm.py`'s make_occurrence_id()
     hashes the same two fields for the model's answers; without the literal
     prefix the two ids would be indistinguishable strings over identical
     inputs, and it would be far too easy to join or overwrite one with the
@@ -88,7 +90,7 @@ def load_nyc_labels(nyc_file: Path) -> dict[str, dict]:
     """occurrence_id -> New York verdict, or {} when the file is absent.
 
     Deliberately NOT fatal: the site is useful without the New York pass, and
-    verification/filter_nyc.py is an optional, separately run stage. A missing
+    news_legacy/filter_nyc.py is an optional, separately run stage. A missing
     file disables that one filter rather than taking the whole site down.
     """
     if not nyc_file.is_file():
@@ -221,6 +223,14 @@ def make_handler(catalog: dict):
                 self.end_headers()
                 self.wfile.write(payload)
                 return
+            if self.path.split("?", 1)[0] == "/shared/styles.css":
+                css = SHARED_STYLES.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/css; charset=utf-8")
+                self.send_header("Content-Length", str(len(css)))
+                self.end_headers()
+                self.wfile.write(css)
+                return
             super().do_GET()
 
         def end_headers(self):
@@ -250,7 +260,7 @@ def main() -> None:
         "--nyc-file",
         type=Path,
         default=DEFAULT_NYC_FILE,
-        help="New York labels from verification/filter_nyc.py. Optional: if it "
+        help="New York labels from news_legacy/filter_nyc.py. Optional: if it "
              "is missing the site loads with the New York filter disabled.",
     )
     args = parser.parse_args()
@@ -258,7 +268,7 @@ def main() -> None:
     if not args.results.is_file():
         parser.error(
             f"No dataset at {args.results}. It is written by: "
-            f"python3 verification/verify_images_vlm.py"
+            f"python3 news_legacy/verify_images_vlm.py"
         )
     if not STATIC_DIR.is_dir():
         parser.error(f"Web assets directory does not exist: {STATIC_DIR}")

@@ -63,8 +63,8 @@ PROMPT_TABLE = (
     "Look at the object inside the red box. Which of these is it? "
     "Answer with the letter(s) only.\n{choices}\n"
     "ZZ) none of these, or cannot tell")
-# v5 (owner, 2026-12-16): the table question also gets the close-up (no box). marking_test.py on the
-# pilot: "none" 114 -> 78 of 285 objects, route B 26 -> 29 shots; the box colour changed nothing.
+# v5 (owner, 2026-12-16): the table question also gets the close-up (no box). A test on the
+# pilot (box colours vs close-up): "none" 114 -> 78 of 285 objects, route B 26 -> 29 shots; the box colour changed nothing.
 # Until then (objsize:cc8afede) it saw the red-box photo only. The free question is unchanged, so its
 # answer is copied from the earlier prompt's row of the same object (FREE_SAME_AS; deterministic,
 # measured: 285 of 285 identical when asked again) and only the table question is asked.

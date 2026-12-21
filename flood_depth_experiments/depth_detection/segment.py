@@ -1,6 +1,5 @@
 """Pixel masks for the geometry depth pipeline: water, dry ground, objects, wheels.
 
-Design: docs/water_depth_segmentation.md, "Segmentation: what it must find".
 The masks only say WHAT a pixel is; where it is in 3D comes from MoGe-2
 (geometry_depth.py). SAM 3 (facebook/sam3, gated; access granted 2026-11-03)
 finds every instance of a text phrase and masks it directly. Grounding DINO +

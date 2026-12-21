@@ -22,9 +22,62 @@ from pathlib import Path
 os.environ["GEO_SET"] = "testset"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import geometry_depth as g  # noqa: E402
-import make_report as mr  # noqa: E402
 
 ROUTES = ["A", "B", "V", "BU", "VU", "R", "BS"]
+#: route -> what it measures, shown on /depth_test.html
+ROUTE_LABELS = {
+    "A": "water level − dry-ground plane",
+    "B": "table size − visible height",
+    "V": "VLM's size − visible height",
+    "BU": "route B, UniDepth v2 distances",
+    "VU": "route V, UniDepth v2 distances",
+    "R": "scale from a licence plate on the vehicle, or a stop sign on its post",
+    "BS": "route B, MoGe's scale fixed by a plate / stop sign anywhere in the frame",
+}
+#: abstain codes -> plain words (frame level and object level)
+REASONS = {
+    "no_second_depth": "no UniDepth depth on this object",
+    "rulers_disagree": "two plates / stop signs in the frame give scale fixes more than 1.5x apart",
+    "no_scale_ruler": "no usable licence plate / stop sign in the frame to fix MoGe's scale",
+    "person_no_ruler": "person: route R does not measure people (pose in B needs no scale)",
+    "no_ruler": "no licence plate found on it",
+    "tyre_not_ruler": "tyre: route R uses licence plates only",
+    "stop_low_score": "stop sign: SAM 3 score under 0.8",
+    "no_post": "stop sign: no post found under it",
+    "post_not_in_water": "stop sign: its post does not reach the water",
+    "ruler_not_inside": "plate / tyre not inside the object's mask",
+    "ruler_cut_off": "plate / tyre cut off by the frame",
+    "ruler_under_water": "plate under the waterline",
+    "ruler_wrong_shape": "plate: wrong width / height ratio",
+    "ruler_too_small": "plate / tyre under 8 px",
+    "no_tyre_size": "no tyre size for this vehicle type",
+    "no_hub": "tyre: hub row not visible",
+    "wheel_oblique": "tyre seen at an angle (oval)",
+    "no_water": "no flood water found",
+    "error": "processing error",
+    "not_measured": "not measured (older run)",
+    "no_dry_ground": "no dry ground to fit",
+    "plane_fit_poor": "dry ground is not flat",
+    "shore_only": "water touches only ground, no object",
+    "no_waterline": "no waterline found",
+    "level_not_flat": "waterline heights disagree",
+    "contact_below_ground": "waterline below the ground",
+    "implausible": "implausible result",
+    "no_object_in_water": "no reference object in water",
+    "not_labelled": "VLM not asked yet",
+    "top_cut_off": "object's top is cut off by the frame",
+    "top_hidden": "VLM: object's top is hidden",
+    "not_in_table": "VLM: not a table object",
+    "size_varies": "table: size varies too much",
+    "no_vlm_size": "VLM gave no usable height",
+    "visible_taller_than_size": "visible part taller than the object's height",
+    "no_pose": "person: no keypoints",
+    "person_too_small": "person too small for keypoints",
+    "legs_below_waterline": "person: legs seen below the waterline",
+    "torso_not_seen": "person: shoulders and hips not both seen above water",
+    "not_upright": "person not standing upright",
+    "objects_disagree": f"objects disagree (no majority within ±{g.MAX_REF_SPREAD_CM / 2:g} cm)",
+}
 WATERLINES = ["mid", "edge"]
 SUMMARY_KEYS = ["shots", "frames", "shots_skipped_by_scene", "routes", "route_differences_cm", "ruler_check",
                 "scale_check", "waterline_check", "combine_check", "vehicle_type_check"]
@@ -96,7 +149,7 @@ def main() -> int:
         shots.append(row)
 
     out = {"generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "config": g.config_id(),
-           "routes": ROUTES, "route_labels": dict(mr.ROUTES), "reasons": mr.REASONS,
+           "routes": ROUTES, "route_labels": ROUTE_LABELS, "reasons": REASONS,
            "summary": {w: {k: summ[w].get(k) for k in SUMMARY_KEYS} for w in WATERLINES},
            "shots": shots}
     tmp = OUT.with_suffix(".tmp")

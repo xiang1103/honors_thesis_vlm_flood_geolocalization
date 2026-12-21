@@ -14,10 +14,10 @@ Country names go through `country_codes.py` to become ISO 3166-1 codes. The
 model's own words are kept on every row (`raw_country`, `raw_code`), so adding
 an alias later re-resolves the whole file in seconds without touching the GPU:
 
-    python3 verification/make_iso_table.py            # once, needs pycountry
-    python3 verification/locate_articles.py --limit 50 --device-map cuda:0
-    python3 verification/locate_articles.py --device-map cuda:0
-    python3 verification/country_codes.py             # after editing aliases
+    python3 news_legacy/make_iso_table.py            # once, needs pycountry
+    python3 news_legacy/locate_articles.py --limit 50 --device-map cuda:0
+    python3 news_legacy/locate_articles.py --device-map cuda:0
+    python3 news_legacy/country_codes.py             # after editing aliases
 
 What this is NOT: a location for any PHOTOGRAPH. An article about flooding in
 Spain routinely carries a picture taken in Portugal -- measured at 180 of 243

@@ -19,7 +19,7 @@ Unresolved names (Kosovo: ISO 3166-1 has no code for it) are kept in their own
 block rather than dropped or forced into a neighbour, so the map data stays
 clean and the omission stays visible.
 
-    python3 verification/compile_countries.py
+    python3 news_legacy/compile_countries.py
 """
 from __future__ import annotations
 

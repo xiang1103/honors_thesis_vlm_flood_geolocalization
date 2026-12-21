@@ -293,7 +293,7 @@ function renderSummary() {
   ui.nyc.disabled = !s.nyc_available;
   ui.nyc.title = s.nyc_available
     ? ""
-    : "Run verification/filter_nyc.py to enable the New York filter.";
+    : "Run news_legacy/filter_nyc.py to enable the New York filter.";
 }
 
 function renderGrid() {

@@ -6,7 +6,7 @@ pipeline free of a `pycountry` dependency: `country_codes.py` reads this JSON
 and imports nothing.
 
     pip install pycountry
-    python3 verification/make_iso_table.py
+    python3 news_legacy/make_iso_table.py
 
 The starter alias file (`data/map_view/country_aliases.json`) is written only if it does
 not already exist -- it is hand-maintained from then on, and regenerating the

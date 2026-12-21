@@ -1,188 +1,155 @@
-# Program Flow 
+# Flood street-view dataset (`vlm_flood`)
 
-Collect street-level flood photographs, then filter them down to usable
-street-view images — by model and by eye. Two collection techniques:
+This repo builds a dataset of flood photos and videos for visual
+geolocalization: working out where a street-level image was taken. It collects
+the data, labels it with a local vision-language model (VLM), and estimates
+water depth. Most data is from New York State.
 
-1. **News outlets** — crawl 29 outlets for flood articles with captioned images (sections 1-3).
-2. **Government / public APIs** — MyCoast, USGS STN, Wikimedia Commons, NAPSG,
-   New York State for now; records carry coordinates and timestamps (sections 4-5).
-
-> **Current focus: keep collecting MyCoast data, or data like it** — citizen/agency
-> flood reports from a structured API, with GPS + time per photo and cameras at
-> street level. News is kept as a supplement and is not being extended.
-
-```
-scrape ──► data/news/news_scrape_results.json ──► Text matching to find flood news + VLM to verify which images are good ──► data/news/verified_images_news.json
-                    (the corpus)                                          │
-                                       filter_nyc.py ──► nyc_scraped_images.json
-                                                                          │
-                          └──────────────► review site :8765 ◄────────────┘
-```
-
-```
-scraping/   crawl news outlets  -> data/news/news_scrape_results.json 
-
-verification/     verify_text.py (keyword scoring) to filter out non-flood relevant reports, verify_images_vlm.py to check for non-relevant images, dedupe.py to check duplicate images  
-
-local_vlm/        local vlm model for running image checks 
-``` 
-
-```
-verified_images_news.json: all scraped news that passed the filter and model-decisions on whether the image is relevant, duplicate and dead urls are removed.  
-news_scrape_results.json: all news and images collected so far   
-meta_data.json: track meta data information of verified news/images 
-```
-
-
-## 1. Scrape 
-Scraping process: 
-```
-1. discover()           walk the outlet's index/tag pages → candidate URLs
-  2. filter against seen articles and image urls
-  3. fetch each survivor   parse text + extract images (deduped by URL within the article)
-  4. score inline          verify_text.score_record() → flood_score, flood_verified
-  5. window filters        --since-days, --min-images
-  6. append → scrape_data/<outlet>_flood.jsonl    (flushed per article)
-  7. finalize()            merge JSONL → corpus, atomic write, delete JSONL
-```
-
-```bash
-python3 scraping/scrape.py --outlets all
-python3 scraping/scrape.py --outlets guardian,cna            # some outlets
-python3 scraping/scrape.py --list-outlets                    # 29 outlets + expected volume
-``` 
-
-```make_metadata.py``` regenerates meta_data.json file, but the file counts are dynamically updated during scraping and verification
-
-
-## 2. VLM image verification
-Steps: 
-```
-1. enumerate    images from flood_verified articles only          
-  2. load         already processed images           
-  3. per URL      fetch → hash → check for duplicate image hashes, skip GPU, else → run the model    
-  4. append       each result to scrape_data/…jsonl, flushed per record
-  5. merge        existing ∪ this run's JSONL → atomic write
-  6. delete       the JSONL                         
-  7. refresh     meta_data.json 
-``` 
-
-```bash
-python3 local_vlm/download_model.py                     # one time
-python3 verification/verify_images_vlm.py --limit 20  # small test run first
-python3 verification/verify_images_vlm.py --workers 4
-python3 verification/verify_images_vlm.py --device-map cuda:0   # pin one GPU
-``` 
-Alternative VLM model: gemma-4-31B-it 
-
-## 3. News Scrape Results Review site
-
-One local site. It was two -- human review on :8765 and model results on :8766 --
-which read the same file and showed the same images; they are merged.
-
-```bash
-python3 image_review_server.py          # http://127.0.0.1:8765
-```
-
-## 4. GIS flood photos (New York State)
-
-A second source alongside the news crawl: public APIs whose records carry
-image URLs, text, and (mostly) coordinates.
-
-```
-gis_scrape.py ──► data/gis_data/gis_flood_images.json ──► data_view site :8768
-```
-
-| source | what | coordinates |
+| source | how we get it | data |
 |---|---|---|
-| MyCoast | citizen "Flood Watch" / "Storm Reporter" reports (ArcGIS) | all |
-| USGS STN | high-water-mark and sensor photos from 10 NY flood events | all |
-| Wikimedia Commons | NY flood / Sandy / Ida categories; the only redistributable pixels | ~20% |
-| NAPSG PhotoMappers | crowdsourced tropical-cyclone photos (ArcGIS) | all |
+| YouTube | found with the YouTube Data API v3 | flood videos, cut into shots |
+| MyCoast, USGS, Wikimedia Commons, NAPSG | their public APIs | flood photos with GPS and time (no longer updated) |
+| 29 news sites | crawling their web pages | flood photos, worldwide (legacy, no longer updated) |
 
-Every record is inside New York State (Census boundary); `in_nyc` labels the
-five boroughs (NYC Planning boundary, water included). No date filter -- Sandy
-(2012) is about a quarter of the images.
+YouTube is the active pipeline. The photo sources are kept as they are: their
+data stays on the website, but they are not scraped any more.
+
+## Data
+
+| file | contents |
+|---|---|
+| `data/youtube_videos.json` | every video found: 24,867 |
+| `data/youtube_flood_videos.json` | the flood videos: 6,638 |
+| `data/youtube_social_shots.json` | flood shots filmed close up: 5,634 |
+| `data/mycoast_data/mycoast.json` | MyCoast reports: 1,938, with 3,025 photos |
+| `data/gis_data/gis_flood_images.json` | photos from all four public APIs: 7,192 |
+| `data/news/verified_images_news.json` | news photos with a street-view yes/no: 12,611 |
+
+## Setup
+```bash
+conda create -n vlm_flood python=3.10 pip
+conda activate vlm_flood
+conda install -c conda-forge --file requirements-conda.txt   # ffmpeg, and rclone + Node to publish the site
+pip install -r requirements.txt
+pip install --no-deps -r requirements-geometry.txt           # only for depth_detection/
+```
+Download the VLM once with
+`python3 local_vlm/download_model.py` (52 GB). If you move the project, change
+the hardcoded paths: the `PY=` line in the `.sh` scripts, and the model folders
+in `local_vlm/__init__.py`, `scene_split/methods.py` and `flood_depth/detect_refs.py`.
+
+## Layout
+
+| folder | used for |
+|---|---|
+| `scraping/` | collecting data. The top level holds the MyCoast update script |
+| `scraping/video_scraping/` | YouTube: search, flood and New York labels, the weekly cron job |
+| `scraping/api_based_scraping/` | MyCoast, USGS, Wikimedia Commons and NAPSG photos |
+| `verification/` | labelling and cleaning: VLM check on video frames, text scores, duplicate removal |
+| `local_vlm/` | loading and running the VLM on a local GPU (used by every VLM step) |
+| `flood_depth_experiments/scene_split/` | cutting flood videos into shots, finding flood shots, labelling the camera view (social-media view) |
+| `flood_depth_experiments/flood_depth/` | asking the VLM for the water depth; the 400-shot depth test set |
+| `flood_depth_experiments/depth_detection/` | measuring water depth from 3D geometry |
+| `data_view_web/` | pages of the main website (served by `data_view_server.py`) |
+| `news_legacy/` | the old news pipeline (legacy, not extended): crawl, street-view check, New York and country labels, review website |
+| `release/` | frozen public releases of the dataset, and the script that makes them |
+
+
+## Running it
+
+**YouTube**, every Sunday from cron job: `scraping/video_scraping/run_weekly.sh`.
+It scrapes, checks frames for flooding, cuts new videos into shots, labels
+them, estimates depth and publishes the site.
+
+**Flood detection** (VLM on video shots):
 
 ```bash
-python3 scraping/api_based_scraping/gis_scrape.py                       # all sources, ~8 min (Commons is rate-limited)
-python3 scraping/api_based_scraping/gis_scrape.py --sources mycoast,stn # a subset; other sources' rows are kept
+flood_depth_experiments/scene_split/run_scan.sh
 ```
 
-### data_view site
-Scraped different government GIS apis, only myCoast API is used for most of the street view images. 
+Each flood video (up to 5 minutes) is downloaded, cut into shots and deleted.
+The VLM checks 3 frames per shot; a shot with flooding in at least 2 frames is
+a flood shot. Results and frames go to `scrape_data/youtube_shot_scan/`.
+
+**MyCoast and the other APIs** (no longer updated): `./scraping/update_mycoast.sh`.
+Use this rather than the scraper alone: it also removes duplicates and updates
+the summary.
+
+**News** (legacy, `news_legacy/`):
 
 ```bash
-python3 data_view_server.py                     # http://127.0.0.1:8768
-python3 data_view_server.py --port 8770         # if 8768 is taken
+python3 news_legacy/scrape.py --outlets all                                # crawl
+python3 news_legacy/verify_images_vlm.py --workers 8 --device-map cuda:0   # street-view yes/no
+python3 verification/dedupe.py --apply                                     # remove duplicates
 ```
 
-## 5. MyCoast in depth
+Every step can be stopped and re-run; it skips what is done.
 
-`gis_scrape.py` keeps only the fields the four sources share. `mycoast_scrape.py`
-goes deeper on MyCoast alone: every ArcGIS field, plus each report's page on
-mycoast.org, which has what the API lacks — **"What is Flooded"**
-(Roads/streets, Sidewalks, Parking lots, ...), the reporter's description, exact
-local time, weather and nearby tide-station readings.
+## Websites
 
-```
-mycoast_scrape.py ──► data/mycoast_data/mycoast.json ──► dedupe_mycoast.py (same file)
-   (page cache: scrape_data/mycoast_pages.jsonl, kept so re-runs are free)
-```
+**All the data can be browsed on the main website**, published at
+https://vlmfloodingweb.vercel.app and updated every Sunday by the cron job:
 
-One row per report, images nested; each image has the same `record_id` as in
-`gis_flood_images.json`, so the two files join. Scope: NY, report types Flood
-Watch + Storm Reporter.
+| page | shows |
+|---|---|
+| `/` | every MyCoast photo, with its report details |
+| `/videos.html` | every flood video cut into shots so far (not AI-generated), its flood shots and frames, and the VLM's depth answers; social-media-view shots are marked |
+| `/annotate.html` | every social-media-view flood shot, for people to label the water depth in cm |
+
+Anyone with the link can add or change depth labels (no login). The labels are
+stored online and shared by everyone; download them with the CSV / JSON buttons
+on `/annotate.html`.
+
+Run it locally, or publish it:
 
 ```bash
-python3 scraping/api_based_scraping/mycoast_scrape.py              # ~30 min first time (pages)
-python3 scraping/api_based_scraping/mycoast_scrape.py --no-pages   # API fields only, seconds
-python3 verification/dedupe_mycoast.py --dry-run
-python3 verification/dedupe_mycoast.py --apply                     # re-run after every scrape
+python3 data_view_server.py                  # http://127.0.0.1:8768  same pages, plus /depth_test.html (local only)
+python3 news_legacy/image_review_server.py   # http://127.0.0.1:8765  news photos (legacy, local only)
+./deploy_site.sh                             # publish the main site (DRY_RUN=1 to preview)
 ```
 
-Routine update -- does all of it in the right order (scrape, dedupe, metadata, refresh the :8768 site's data):
+## Water depth
+
+Two ways to estimate the water depth (cm) of each flood shot.
+
+**1. Ask the VLM** (`flood_depth_experiments/flood_depth/`). Same question,
+different input:
+
+| condition | the VLM sees |
+|---|---|
+| C1 | one frame |
+| C2 | three frames |
+| C3 | one frame + the video's title and description |
+| C4 | one frame + a table of typical object heights |
+| C5 | C4 + boxes around reference objects (cars, people...) |
 
 ```bash
-./scraping/update_mycoast.sh
+flood_depth_experiments/flood_depth/run_new.sh     # all flood shots not yet answered (weekly job)
 ```
 
-Current (2026-09-28, `data/mycoast_meta_data.json`): 1,938 reports, 3,025 images,
-1,013 reports in NYC, 2011–2026. The metadata file is regenerated by
-`make_mycoast_metadata.py`, which `update_mycoast.sh` runs after the dedupe. Also `data/map_view/mycoast_points.csv` (one row per
-report, for plotting) and `data/map_view/mycoast_ny_map.html`.
+**2. Measure it from geometry** (`flood_depth_experiments/depth_detection/`).
+MoGe-2 gives each pixel's 3D position, SAM 3 outlines water, ground and objects,
+and depth is read where the water meets something solid:
 
-## Open map view 
-```bash 
-python3 map_countries.py            # country map of the news corpus
-python3 map_countries.py --serve    # also defaults to :8768 -- use --serve <port> if the GIS site is running
+| route | depth = |
+|---|---|
+| A | water surface minus the visible dry ground, extended under the water |
+| B | an object's known height (size table) minus how much of it is above water |
+| V | same as B, with the VLM's estimate of the object's height |
+| BU, VU | B and V with another depth model (UniDepth v2) |
+| R, BS | B with the scale taken from a licence plate or stop sign |
+
+```bash
+python3 flood_depth_experiments/depth_detection/geometry_depth.py            # masks, 3D, routes (GPU)
+python3 flood_depth_experiments/depth_detection/object_sizes.py              # VLM: what each object is, how tall (GPU)
+python3 flood_depth_experiments/depth_detection/geometry_depth.py --summary  # combine into answers
+python3 flood_depth_experiments/depth_detection/site_view.py                 # data for /depth_test.html
 ```
 
-## Video scraping 
-- Scrape YouTube API for video metadata, then use 3rd party to actually download the videos 
-- search page --> get all video Ids --> get metadata information for all of the videos 
-- for every video, run a text rule-based matching to see how relevant the video is to flooding by calculating a threshold 
-- Scraping job is run on CRON jobs 
-- data is writtent to data/youtube_videos.json 
-- .jsonl file shows which pages we have walked and the videos whose details are not fetched. Every night, the script picks up to which page is not fetched yet. If every page is fetched, it restarts over from page 1 to get new data. 
+Run by hand on the 400-shot test set; results are shown on `/depth_test.html`
+(local site). Outputs for both approaches: `scrape_data/experiments/flood_depth/`.
 
-## Video Filtering 
-- for every video, scraper collects 3 instances of images. Then VLM verify to see at least 1 image is flooding 
+## Public release
 
-
-## Future Designs 
-
-**Get Street Images:** 
-- more MyCoast: other states' programs, other report types
-- other MyCoast-like sources: 311 flood complaints with photos, spotter reports, DOT road cameras, Mapillary
-- run the street-view VLM prompt over MyCoast / GIS images (the verifier only reads the news corpus today)
-- if we can find out reports of where flood has happened, use Google Maps API to find the street-view image for that time 
-- Flickr API 
-
-## Limitations 
-- Near identical images (ex: cropped) are not detected by hashing 
-
-## Project overview 
-- location (long + lat) & time of the flood (day of month) & water depth 
-
-- 
+`release/social_flood_videos_v1/`: 2,088 YouTube videos and 5,512 flood shots,
+as ids and times, with a download script.

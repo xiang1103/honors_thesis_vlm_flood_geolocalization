@@ -1,0 +1,13 @@
+# Depth models for flood_depth_experiments/depth_detection/ only.
+# Install AFTER requirements.txt, and with --no-deps:
+#
+#   pip install --no-deps -r requirements-geometry.txt
+#
+# Why --no-deps: moge and unidepth also ask for packages this repo never uses
+# (web demos, training tools, compiled GPU extensions). `pip check` will list those
+# as missing; that is expected.
+
+moge @ git+https://github.com/microsoft/MoGe.git@74fbce054ebed49800de42d0ad0e83495065719a
+utils3d_moge @ git+https://github.com/EasternJournalist/utils3d-moge.git@62f09d58509485564e24d5d9f6aac9ee9ebc0c37
+unidepth @ git+https://github.com/lpiccinelli-eth/UniDepth.git@8d8cfe4c7ee15297099983607febf0d4f32eb3d6
+timm==1.0.31

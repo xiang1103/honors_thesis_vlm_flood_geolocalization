@@ -101,10 +101,6 @@ def keep_rank(row: dict[str, Any]) -> tuple:
     )
 
 
-def hamming(a: str, b: str) -> int:
-    return (int(a, 16) ^ int(b, 16)).bit_count()
-
-
 def near_duplicate_clusters(items: list[tuple[str, str]], max_distance: int
                             ) -> dict[str, str]:
     """Group keys whose dHashes are within `max_distance`, via union-find.
@@ -262,6 +258,7 @@ def main() -> int:
     # Only the canonical artifact drives the canonical metadata. Running this
     # against a copy via --results must not rewrite data/news/meta_data.json from it.
     if args.results.resolve() == DEFAULT_RESULTS.resolve():
+        sys.path.insert(0, str(PROJECT / "news_legacy"))
         from make_metadata import refresh_quietly
         refresh_quietly(args.results)
     print(f"written: {args.results}")

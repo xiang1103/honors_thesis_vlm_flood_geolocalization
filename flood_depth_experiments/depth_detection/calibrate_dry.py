@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Dry-scene calibration: does segmentation + MoGe-2 measure known sizes right?
 
-Route B of docs/water_depth_segmentation.md reads depth off objects of known
+Route B (depth_detection/CLAUDE.md) reads depth off objects of known
 size, which assumes (1) the segmenter finds the object correctly and (2) the
 measured size is right. Both can be TESTED without depth labels on dry street
 scenes, where every reference object is fully visible: measure it and compare

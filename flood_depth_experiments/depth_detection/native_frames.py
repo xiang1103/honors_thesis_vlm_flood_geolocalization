@@ -2,7 +2,7 @@
 """Re-extract the pilot's frames at the video's own resolution (up to 720p).
 
 The shot scan keeps only 320-px frames, and resolution is the main limit on
-routes B/V (docs/water_depth_segmentation.md). This downloads each pilot video
+routes B/V (depth_detection/CLAUDE.md). This downloads each pilot video
 once (youtube_download.downloaded: a temporary file, deleted when done -- the
 root CLAUDE.md's transient-bytes rule), grabs the SAME timestamps the scan
 used (from the scan ledger), and saves them as JPEG, experiment only:
@@ -15,7 +15,7 @@ the usual steps read them; GEO_FRAMES=scan runs the same steps on the 320-px
 scan frames (own config; report_scan.html, summary_scan.json):
 
     python3 flood_depth_experiments/depth_detection/native_frames.py
-    python3 flood_depth_experiments/depth_detection/geometry_depth.py         # then object_sizes.py, --summary, make_report.py
+    python3 flood_depth_experiments/depth_detection/geometry_depth.py         # then object_sizes.py, --summary, site_view.py
 
 Exits 3 if YouTube blocks downloads (as scan_shots.py does); re-run later, it resumes. A helper that
 fails (the PO-token provider timing out) is retried per video, 3 times a minute apart; then exit 4, the
