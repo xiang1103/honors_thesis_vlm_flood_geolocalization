@@ -56,8 +56,6 @@
 .label-form label { color: var(--muted); font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
 .label-form input { font-size: 1.05rem; }
 #depthInput { font-size: 1.4rem; }
-.reference-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
-.reference-chips button { padding: 3px 8px; font-size: 0.75rem; border-radius: 999px; }
 .label-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
 .label-actions button { padding: 10px; }
 .label-actions .primary { grid-column: 1 / -1; color: #04130d; background: var(--yes); border-color: var(--yes); font-weight: 800; }
