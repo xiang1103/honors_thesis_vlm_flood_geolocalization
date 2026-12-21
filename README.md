@@ -58,27 +58,15 @@ in `local_vlm/__init__.py`, `scene_split/methods.py` and `flood_depth/detect_ref
 It scrapes, checks frames for flooding, cuts new videos into shots, labels
 them, estimates depth and publishes the site.
 
-**Flood detection** (videos). Both steps run in the weekly job; to run them
-by hand, one at a time:
+**Flood detection** (VLM on video shots):
 
 ```bash
-# 1. Whole videos: the VLM looks at YouTube's 3 automatic frames of each new video.
-#    A flood video = flood words in the text (score >= 0.3) AND flooding seen in at least one frame.
-python3 verification/verify_video_frames.py --limit 30    # try a few first
-python3 verification/verify_video_frames.py               # every frame not yet checked; rebuilds data/youtube_flood_videos.json
-
-# 2. Shots: each flood video up to 5 minutes is downloaded, cut into shots and deleted;
-#    the VLM checks 3 frames per shot. A flood shot = flooding in at least 2 of 3 frames.
-python3 flood_depth_experiments/scene_split/scan_shots.py --limit 3                       # try a few first
-setsid nohup flood_depth_experiments/scene_split/run_scan.sh > /dev/null 2>&1 &         # all, in the background
-tail -f scrape_data/logs/shot-scan.log
+flood_depth_experiments/scene_split/run_scan.sh
 ```
 
-Both pick the GPU with the most free memory and skip work already done. Results:
-`flood_visual` on each video in `data/youtube_videos.json`, and the shot ledger
-plus frames in `scrape_data/youtube_shot_scan/`. If YouTube blocks downloads,
-`run_scan.sh` waits and retries every 2 hours; never run several scans at once.
-Photos are not checked for flooding; news photos only get a street-view check (below).
+Each flood video (up to 5 minutes) is downloaded, cut into shots and deleted.
+The VLM checks 3 frames per shot; a shot with flooding in at least 2 frames is
+a flood shot. Results and frames go to `scrape_data/youtube_shot_scan/`.
 
 **MyCoast and the other APIs**: `./scraping/update_mycoast.sh`. Use this rather than
 the scraper alone: it also removes duplicates and updates the summary.
@@ -117,8 +105,46 @@ python3 image_review_server.py   # http://127.0.0.1:8765  news photos (local onl
 ```
 ## Water depth
 
-Two ways to estimate depth in cm per flood shot: ask the VLM, with different inputs, or measure it from 3D geometry
-(`depth_detection/`) 
+Two ways to estimate the water depth (cm) of each flood shot. **None has been
+checked against real measurements yet**; the labels from `/annotate.html` are
+the first step.
+
+**1. Ask the VLM** (`flood_depth_experiments/flood_depth/`). Same question,
+different input:
+
+| condition | the VLM sees |
+|---|---|
+| C1 | one frame |
+| C2 | three frames |
+| C3 | one frame + the video's title and description |
+| C4 | one frame + a table of typical object heights |
+| C5 | C4 + boxes around reference objects (cars, people...) |
+
+```bash
+flood_depth_experiments/flood_depth/run_new.sh     # all flood shots not yet answered (weekly job)
+```
+
+**2. Measure it from geometry** (`flood_depth_experiments/depth_detection/`).
+MoGe-2 gives each pixel's 3D position, SAM 3 outlines water, ground and objects,
+and depth is read where the water meets something solid:
+
+| route | depth = |
+|---|---|
+| A | water surface minus the visible dry ground, extended under the water |
+| B | an object's known height (size table) minus how much of it is above water |
+| V | same as B, with the VLM's estimate of the object's height |
+| BU, VU | B and V with another depth model (UniDepth v2) |
+| R, BS | B with the scale taken from a licence plate or stop sign |
+
+```bash
+python3 flood_depth_experiments/depth_detection/geometry_depth.py            # masks, 3D, routes (GPU)
+python3 flood_depth_experiments/depth_detection/object_sizes.py              # VLM: what each object is, how tall (GPU)
+python3 flood_depth_experiments/depth_detection/geometry_depth.py --summary  # combine into answers
+python3 flood_depth_experiments/depth_detection/make_report.py               # report page
+```
+
+Run by hand on a 50-shot pilot (default) or the 400-shot test set
+(`GEO_SET=testset`). Outputs for both approaches: `scrape_data/experiments/flood_depth/`.
 
 ## Public release
 
