@@ -13,7 +13,6 @@ owner asks.**
 | `adapters.py` | per-outlet discovery and extraction rules. Read `design.md` before touching it or adding an outlet |
 | `design.md` | outlet bake-off: which outlets were tried, rejected and why; postmortems of real bugs |
 | `run_crawl.sh` | a long crawl in tmux |
-| `export.py` | JSONL -> JSON array helper |
 | `update_mycoast.sh` | the routine MyCoast update (see `api_based_scraping/`) |
 
 ```bash
