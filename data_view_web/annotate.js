@@ -33,7 +33,6 @@ const ui = {
   summary: $("#summary"),
   statusFilter: $("#statusFilter"),
   location: $("#location"),
-  orientation: $("#orientation"),
   order: $("#order"),
   search: $("#search"),
   exportCsv: $("#exportCsv"),
@@ -135,7 +134,6 @@ function matches(shot) {
   if (["depth", "cant_tell", "no_water"].includes(status) && (!label || label.kind !== status)) return false;
   if (ui.location.value === "nyc" && shot.in_nyc !== true) return false;
   if (ui.location.value === "ny" && shot.in_ny !== true) return false;
-  if (ui.orientation.value !== "all" && shot.orientation !== ui.orientation.value) return false;
   const query = ui.search.value.trim().toLowerCase();
   if (query && !shot.shot_id.toLowerCase().includes(query)) return false;
   return true;
@@ -544,7 +542,7 @@ async function poll() {
   }
 }
 
-for (const control of [ui.statusFilter, ui.location, ui.orientation, ui.order]) {
+for (const control of [ui.statusFilter, ui.location, ui.order]) {
   control.addEventListener("change", () => { state.page = 1; renderGrid(); });
 }
 ui.search.addEventListener("input", () => { state.page = 1; renderGrid(); });
