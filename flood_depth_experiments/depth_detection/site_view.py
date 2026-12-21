@@ -7,8 +7,8 @@
 
 Per shot: the VLM's C1-C5 answers, every route's shot answer, and per frame every route's
 answer (+- or the reason for none) and every object in water, each under both waterlines
-(mid-seam and image edge). Plus the summaries' checks. Local only: export_site.py does not
-copy the page, and the overlays are served from this folder, not published.
+(mid-seam and image edge). Plus the summaries' checks. Published by export_site.py, which
+copies this file and stages the overlays (shrunk) and crops for upload to R2.
 """
 
 from __future__ import annotations

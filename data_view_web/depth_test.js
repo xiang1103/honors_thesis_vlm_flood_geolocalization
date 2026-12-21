@@ -1,11 +1,13 @@
 "use strict";
 // /depth_test.html: geometry depth routes on the test set. Reads /api/depth_test.json
-// (flood_depth_experiments/depth_detection/site_view.py). Local only: not exported.
+// (flood_depth_experiments/depth_detection/site_view.py). Published by export_site.py: there the
+// overlays and crops come from R2 (data.geo_base); the local server serves them under /geo.
 
 const PAGE_SIZE = 12;
 const OBJECT_ROUTES = ["B", "V", "BU", "VU", "R", "BS"];
 const VLM_CONDS = ["C1", "C2", "C3", "C4", "C5"];
 const state = { data: null, page: 0, list: [] };
+const geoBase = () => (state.data && state.data.geo_base) || "/geo";
 const $ = (id) => document.getElementById(id);
 // Header names: which depth model a route reads its distances from.
 const ROUTE_NAMES = { B: "B (MoGe)", V: "V (MoGe)", BU: "BU (UniDepth)", VU: "VU (UniDepth)" };
@@ -136,7 +138,7 @@ function answerCell(a, withPm = true) {
 
 function frameBlock(s, f) {
   const box = node("div", "dt-frame");
-  const src = `/geo/overlays/${f.overlay}`;
+  const src = `${geoBase()}/overlays/${f.overlay}`;
   const a = node("a");
   a.href = src; a.target = "_blank"; a.rel = "noopener";
   const img = node("img");
@@ -181,7 +183,7 @@ function objectsTable(s) {
     const ci = node("td");
     if (typeof o.k === "number") {
       const img = node("img");
-      img.loading = "lazy"; img.alt = ""; img.src = `/geo/crops/${vid}_${num}_${f.j}_${o.k}.jpg`;
+      img.loading = "lazy"; img.alt = ""; img.src = `${geoBase()}/crops/${vid}_${num}_${f.j}_${o.k}.jpg`;
       img.addEventListener("error", () => img.remove());
       ci.append(img);
     }

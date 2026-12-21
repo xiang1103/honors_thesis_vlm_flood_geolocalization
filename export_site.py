@@ -15,6 +15,8 @@ needs no server:
       api/labels.js                                         its SHARED labels: a Vercel Function
                                                             over Upstash Redis (data_view_web/
                                                             functions/labels.js, copied as-is)
+      depth_test.html, depth_test.js, depth_test.css        geometry depth on the 400-shot test set
+      data/depth_test.json                                  its answers (geometry_testset/site_view.json)
       frames/<video_id>/shot<k>_<j>.jpg                     the scan's stills (--frames)
       vercel.json                                           the server's security headers, and
                                                             /api/<name>.json -> /data/<name>.json
@@ -33,6 +35,9 @@ It reuses the server's own loaders, so the published copy shows exactly what
                                                   # frames hosted elsewhere (R2): NOT copied into
                                                   # the build; their list goes to FRAMES_MANIFEST
                                                   # for deploy_site.sh to upload
+    python3 export_site.py --geo-url https://pub-xxxx.r2.dev/geo
+                                                  # the depth test page's overlays and object crops,
+                                                  # staged in GEO_STAGE for deploy_site.sh to upload
 
 Frames are synced, not re-copied: an unchanged file is left alone and a frame
 no longer wanted is deleted, so a daily run only writes what is new. The
@@ -62,12 +67,18 @@ MARKER = ".data_view_export"
 #: build so it is never published.
 FRAMES_MANIFEST = PROJECT / "scrape_data" / "site_frames.txt"
 PAGES = ["index.html", "videos.html", "app.js", "videos.js", "gis.css",
-         "annotate.html", "annotate.js", "annotate.css"]
+         "annotate.html", "annotate.js", "annotate.css",
+         "depth_test.html", "depth_test.js", "depth_test.css"]
 #: Vercel Functions: data_view_web/functions/<name> -> site_build/api/<name>.
 FUNCTIONS = ["labels.js"]
 #: The pages' data files, served at /api/<name>.json through a rewrite (see top).
 DATA_DIR = "data"
-DATA_FILES = ["images.json", "videos.json", "annotate_shots.json"]
+DATA_FILES = ["images.json", "videos.json", "annotate_shots.json", "depth_test.json"]
+#: The depth test page's images, as uploaded to R2 under geo/: overlays/ (SAM 3
+#: masks painted on each frame, shrunk to GEO_OVERLAY_WIDTH px wide) and
+#: crops/ (the object crops, as they are). Outside the build: never in Vercel.
+GEO_STAGE = PROJECT / "scrape_data" / "site_geo"
+GEO_OVERLAY_WIDTH = 960
 
 #: What videos.js reads; everything else in the server's payload is dropped.
 VIDEO_KEYS = ["video_id", "title", "published", "duration_s", "location", "tags",
@@ -168,6 +179,50 @@ def sync_frames(wanted: dict[Path, Path], dest: Path) -> tuple[int, int]:
     return copied, deleted
 
 
+def stage_geo(view: dict, src: Path, stage: Path) -> tuple[int, int, int]:
+    """Put exactly the images the depth test page shows into `stage`:
+    overlays shrunk, crops copied. Returns (written, kept, removed). A staged
+    file is rewritten only when its source is newer."""
+    from PIL import Image                      # only this step needs Pillow
+    wanted: dict[Path, tuple[Path, bool]] = {}  # staged path -> (source, shrink?)
+    for s in view["shots"]:
+        vid, num = s["id"].split(":")
+        for f in s["frames"]:
+            if f.get("overlay"):
+                wanted[stage / "overlays" / f["overlay"]] = (src / server.GEO_IMAGE_DIRS["overlays"] / f["overlay"], True)
+            for line in ("mid", "edge"):
+                for o in (f.get(line) or {}).get("objects", []):
+                    if isinstance(o.get("k"), int):
+                        name = f"{vid}_{num}_{f['j']}_{o['k']}.jpg"
+                        wanted[stage / "crops" / name] = (src / server.GEO_IMAGE_DIRS["crops"] / name, False)
+    written = kept = 0
+    for dst, (source, shrink) in wanted.items():
+        if not source.is_file():
+            continue
+        if dst.is_file() and dst.stat().st_mtime >= source.stat().st_mtime:
+            kept += 1
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dst.with_name(dst.name + ".tmp")
+        if shrink:
+            with Image.open(source) as im:
+                im = im.convert("RGB")
+                if im.width > GEO_OVERLAY_WIDTH:
+                    im = im.resize((GEO_OVERLAY_WIDTH, round(im.height * GEO_OVERLAY_WIDTH / im.width)),
+                                   Image.LANCZOS)
+                im.save(tmp, "JPEG", quality=82)
+        else:
+            shutil.copyfile(source, tmp)
+        os.replace(tmp, dst)
+        written += 1
+    removed = 0
+    for p in list(stage.rglob("*")) if stage.is_dir() else []:
+        if p.is_file() and p not in wanted:
+            p.unlink()
+            removed += 1
+    return written, kept, removed
+
+
 def vercel_config() -> dict:
     """The server's headers, for every path. JSON is revalidated on each visit
     (it changes daily); frames never change once written, so they cache."""
@@ -202,6 +257,9 @@ def main() -> None:
     ap.add_argument("--depth", type=Path, default=server.DEFAULT_DEPTH)
     ap.add_argument("--videos", type=Path, default=server.DEFAULT_VIDEOS)
     ap.add_argument("--social", type=Path, default=server.DEFAULT_SOCIAL)
+    ap.add_argument("--geo-url", default="",
+                    help="the depth test page's images are hosted at this base URL; they are staged "
+                         "in GEO_STAGE for upload. Without it the page is left out of the build")
     args = ap.parse_args()
     out = args.out.resolve()
     prepare_out(out)
@@ -233,6 +291,19 @@ def main() -> None:
     if args.frames_url:
         annotate["frames_base"] = args.frames_url.rstrip("/")
     write_json(out / DATA_DIR / "annotate_shots.json", annotate)
+    geo_note = "depth test: not built (no --geo-url)"
+    view_file = server.DEFAULT_GEO_TESTSET / "site_view.json"
+    if args.geo_url and view_file.is_file():
+        view = json.loads(view_file.read_text(encoding="utf-8"))
+        view["geo_base"] = args.geo_url.rstrip("/")
+        written, kept, removed = stage_geo(view, server.DEFAULT_GEO_TESTSET, GEO_STAGE)
+        write_json(out / DATA_DIR / "depth_test.json", view)
+        geo_note = (f"depth test: {len(view['shots']):,} shots, images staged in {GEO_STAGE} "
+                    f"({written:,} written, {kept:,} kept, {removed:,} removed)")
+    else:
+        (out / DATA_DIR / "depth_test.json").unlink(missing_ok=True)
+        for name in ("depth_test.html", "depth_test.js", "depth_test.css"):
+            (out / name).unlink(missing_ok=True)
     write_json(out / "vercel.json", vercel_config())
 
     files, size = build_size(out)
@@ -241,6 +312,7 @@ def main() -> None:
         f"{copied:,} copied into the build"
     print(f"photos: {photos['summary']['images']:,}   videos: {vs['videos']:,} "
           f"({vs['with_depth']:,} with depth)   annotate: {annotate['summary']['shots']:,} shots   frames: {len(wanted):,} ({where}; {deleted:,} removed from the build)")
+    print(geo_note)
     print(f"build: {out}  {files:,} files, {size / 1e6:,.1f} MB")
     if files > VERCEL_MAX_FILES or size > VERCEL_HOBBY_UPLOAD_MB * 1e6:
         print(f"note: above Vercel's documented CLI limits ({VERCEL_MAX_FILES:,} files; "

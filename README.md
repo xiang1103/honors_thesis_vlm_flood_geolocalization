@@ -95,6 +95,7 @@ https://vlmfloodingweb.vercel.app and updated every Sunday by the cron job:
 | `/` | every MyCoast photo, with its report details |
 | `/videos.html` | every flood video cut into shots so far (not AI-generated), its flood shots and frames, and the VLM's depth answers; social-media-view shots are marked |
 | `/annotate.html` | every social-media-view flood shot, for people to label the water depth in cm |
+| `/depth_test.html` | the 400-shot depth test set: every geometry route's answer, the frames with SAM 3's masks, and the objects measured |
 
 Anyone with the link can add or change depth labels (no login). The labels are
 stored online and shared by everyone; download them with the CSV / JSON buttons
@@ -103,7 +104,7 @@ on `/annotate.html`.
 Run it locally, or publish it:
 
 ```bash
-python3 data_view_server.py                  # http://127.0.0.1:8768  same pages, plus /depth_test.html (local only)
+python3 data_view_server.py                  # http://127.0.0.1:8768  the same pages
 python3 news_legacy/image_review_server.py   # http://127.0.0.1:8765  news photos (legacy, local only)
 ./deploy_site.sh                             # publish the main site (DRY_RUN=1 to preview)
 ```

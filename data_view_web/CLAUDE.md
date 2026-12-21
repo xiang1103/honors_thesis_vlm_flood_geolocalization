@@ -9,7 +9,7 @@ published as a static copy by `export_site.py` + `deploy_site.sh`.
 | `/shared/styles.css` | `shared/styles.css` | stylesheet of every page; the legacy news review site loads it too |
 | `/videos.html` | `videos.html`, `videos.js` | valid flood videos: shots, frames, VLM depth answers C1-C5, social-view marks |
 | `/annotate.html` | `annotate.*` | people label the water depth (cm) of social-view shots |
-| `/depth_test.html` | `depth_test.*` | geometry depth on the test set. **Local only**: never exported |
+| `/depth_test.html` | `depth_test.*` | geometry depth on the test set; published with its images on R2 (`geo/`), local server serves them under `/geo` |
 | `/api/labels` (published) | `functions/labels.js` | Vercel Function storing annotations in Upstash Redis |
 
 The server builds each page's data from `data/` and `scrape_data/` with its own

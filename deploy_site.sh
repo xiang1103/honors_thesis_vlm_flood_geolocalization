@@ -48,7 +48,7 @@ exec 9>scrape_data/.deploy_site.lock
 flock -n 9 || { echo "another deploy_site.sh holds the lock"; exit 0; }
 
 echo "-- 1/3 export"
-"$PY" export_site.py --frames-url "${R2_PUBLIC_URL%/}/frames"
+"$PY" export_site.py --frames-url "${R2_PUBLIC_URL%/}/frames" --geo-url "${R2_PUBLIC_URL%/}/geo"
 
 echo "-- 2/3 frames -> R2"
 # An rclone remote defined by environment, so no rclone.conf is needed.
@@ -62,6 +62,11 @@ export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare \
 rclone sync scrape_data/youtube_shot_scan/frames "r2:${R2_BUCKET}/frames" \
     --files-from scrape_data/site_frames.txt --size-only --transfers 16 --stats-one-line --stats 60s \
     ${DRY_RUN:+--dry-run}
+# The depth test page's overlays and crops, staged by export_site.py.
+if [[ -d scrape_data/site_geo ]]; then
+    rclone sync scrape_data/site_geo "r2:${R2_BUCKET}/geo" \
+        --size-only --transfers 16 --stats-one-line --stats 60s ${DRY_RUN:+--dry-run}
+fi
 
 if [[ -n ${DRY_RUN:-} ]]; then
     echo "-- 3/3 skipped (DRY_RUN)"

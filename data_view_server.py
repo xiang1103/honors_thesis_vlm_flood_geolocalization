@@ -6,7 +6,7 @@
              Images are never downloaded by Python; the browser loads the remote
              URLs directly, a thumbnail first, falling back to the original.
 
-/depth_test.html  LOCAL ONLY (not exported): the 400-shot depth test set, every geometry
+/depth_test.html  the 400-shot depth test set, every geometry
              route's answer per shot and frame, overlays; reads geometry_testset/site_view.json.
 
 /videos.html Flood videos: every scanned video with at least one flood shot that
@@ -63,7 +63,7 @@ DEFAULT_SOCIAL = PROJECT_DIR / "data" / "youtube_social_shots.json"
 #: high-quality shots picked for testing depth. Optional; missing = none marked.
 DEFAULT_TESTSET = PROJECT_DIR / "scrape_data" / "experiments" / "flood_depth" / "depth_test" / "shortlist.json"
 #: Geometry depth on the test set (flood_depth_experiments/depth_detection/site_view.py):
-#: /depth_test.html, LOCAL ONLY -- export_site.py does not copy the page or its images.
+#: /depth_test.html. Published by export_site.py (--geo-url): images on R2, shrunk overlays.
 DEFAULT_GEO_TESTSET = PROJECT_DIR / "scrape_data" / "experiments" / "flood_depth" / "geometry_testset"
 GEO_IMAGE_DIRS = {"overlays": "overlays_native", "crops": "crops_native"}
 GEO_IMAGE_RE = re.compile(r"^[A-Za-z0-9_-]{11}_shot\d{3}_\d+(_\d+)?\.jpg$")
@@ -773,7 +773,7 @@ def main() -> None:
           f"(reads {args.shots} and {args.depth})", flush=True)
     print(f"Depth annotation: http://{args.host}:{args.port}/annotate.html "
           f"(labels in {args.labels_dir})", flush=True)
-    print(f"Depth test set (geometry, local only): http://{args.host}:{args.port}/depth_test.html", flush=True)
+    print(f"Depth test set (geometry): http://{args.host}:{args.port}/depth_test.html", flush=True)
     print("Press Ctrl+C to stop.", flush=True)
     try:
         server.serve_forever()
