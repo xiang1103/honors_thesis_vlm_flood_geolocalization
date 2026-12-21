@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write data/news/meta_data.json: a snapshot of the published dataset.
 
-    python3 make_metadata.py
+    python3 news_legacy/make_metadata.py
 
 Every count comes from `data/news/verified_images_news.json` alone, so the numbers
 describe the DATASET, not the crawl. That file already excludes dead URLs (a
@@ -25,7 +25,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-PROJECT = Path(__file__).resolve().parent
+PROJECT = Path(__file__).resolve().parents[1]
 DEFAULT_VERIFICATION = PROJECT / "data" / "news" / "verified_images_news.json"
 DEFAULT_CORPUS = PROJECT / "data" / "news" / "news_scrape_results.json"
 DEFAULT_DEST = PROJECT / "data" / "news" / "meta_data.json"

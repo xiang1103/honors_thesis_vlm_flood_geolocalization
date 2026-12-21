@@ -2,8 +2,8 @@
 
 Notes from an early approach that found flood articles through the GDELT DOC
 2.0 API, then fetched each article for text and images. It was replaced by the
-direct outlet crawl (`scraping/scrape.py` + `adapters.py`, see
-`scraping/design.md`) and its code has been removed. Kept for the findings
+direct outlet crawl (`news_legacy/scrape.py` + `adapters.py`, see
+`news_legacy/design.md`) and its code has been removed. Kept for the findings
 below, so they are not re-derived.
 
 ## No news API returns inline images

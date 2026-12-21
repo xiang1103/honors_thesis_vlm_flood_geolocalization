@@ -60,7 +60,7 @@ water-depth experiments. Human overview: `README.md`. Each folder has its own
 | data file | metadata | written by |
 |---|---|---|
 | `data/mycoast_data/mycoast.json` | `data/mycoast_meta_data.json` | `make_mycoast_metadata.py` (via `update_mycoast.sh`) |
-| `data/news/news_scrape_results.json`, `verified_images_news.json` | `data/news/meta_data.json` | `make_metadata.py` (end of scrape / verify / dedupe) |
+| `data/news/news_scrape_results.json`, `verified_images_news.json` | `data/news/meta_data.json` | `news_legacy/make_metadata.py` (end of scrape / verify / dedupe) |
 | `data/youtube_videos.json` | `data/youtube_videos_meta_data.json` | `make_youtube_metadata.py` (end of `youtube_scrape.py`) |
 | `data/youtube_flood_videos.json` | `data/youtube_flood_videos_meta_data.json` | `export_flood_videos.py` |
 | `data/youtube_social_shots.json` | `data/youtube_social_shots_meta_data.json` | `export_social_shots.py` |
@@ -130,14 +130,13 @@ Cron has no `$USER` and `PATH=/usr/bin:/bin`: test any cron step under
 ## Layout
 
 ```
-scraping/                  collect: news crawl; api_based_scraping/ (MyCoast, GIS); video_scraping/ (YouTube)
-verification/              judge and clean: VLM checks, text scores, dedupe, New York and country passes
+scraping/                  collect: api_based_scraping/ (MyCoast, GIS); video_scraping/ (YouTube)
+verification/              judge and clean: video frame check, text scores, dedupe
 local_vlm/                 the local VLM wrapper
 flood_depth_experiments/   shots (scene_split/), VLM depth (flood_depth/), geometry depth (depth_detection/)
 data_view_server.py        main site :8768, pages in data_view_web/; export_site.py + deploy_site.sh publish it
-image_review_server.py     news review site :8765, pages in image_review_web/
-make_*_metadata.py         metadata generators
-map_countries.py           news country map
+make_*_metadata.py         metadata generators (news: news_legacy/make_metadata.py)
+news_legacy/               LEGACY news pipeline: crawl, street-view check, NY / country passes, review site :8765
 release/                   frozen public releases
 data/                      results (gitignored except metadata)
 scrape_data/               caches, ledgers, logs, frames, experiment outputs (gitignored; never "tidy" it)

@@ -136,7 +136,7 @@ def parse_args() -> argparse.Namespace:
         "--corpus",
         type=Path,
         default=project_root / "data" / "news" / "news_scrape_results.json",
-        help="The corpus written by scraping/scrape.py "
+        help="The corpus written by news_legacy/scrape.py "
              "(default: data/news/news_scrape_results.json).",
     )
     parser.add_argument(
@@ -626,7 +626,7 @@ def main() -> int:
     if not args.corpus.is_file():
         raise SystemExit(
             f"No corpus at {args.corpus}. It is written by the crawl:\n"
-            f"  python3 scraping/scrape.py --outlets all"
+            f"  python3 news_legacy/scrape.py --outlets all"
         )
     occurrences = list(iter_image_occurrences(args.corpus))
     # The model NAME must be known before reading existing results, or the
@@ -677,7 +677,7 @@ def main() -> int:
             args.output, args.final_output, occurrences, completed
         )
         discard_history(args.output, args.keep_jsonl)
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
         from make_metadata import DEFAULT_VERIFICATION, refresh_quietly
         # Canonical metadata only ever comes from the canonical file.
         if args.final_output.resolve() == DEFAULT_VERIFICATION.resolve():
@@ -820,7 +820,7 @@ def main() -> int:
         args.output, args.final_output, occurrences, completed
     )
     discard_history(args.output, args.keep_jsonl)
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     from make_metadata import DEFAULT_VERIFICATION, refresh_quietly
     # Canonical metadata only ever comes from the canonical file.
     if args.final_output.resolve() == DEFAULT_VERIFICATION.resolve():

@@ -258,6 +258,7 @@ def main() -> int:
     # Only the canonical artifact drives the canonical metadata. Running this
     # against a copy via --results must not rewrite data/news/meta_data.json from it.
     if args.results.resolve() == DEFAULT_RESULTS.resolve():
+        sys.path.insert(0, str(PROJECT / "news_legacy"))
         from make_metadata import refresh_quietly
         refresh_quietly(args.results)
     print(f"written: {args.results}")

@@ -9,7 +9,6 @@ boundary; `in_nyc` = the five boroughs). The preferred kind of photo source
 |---|---|
 | `mycoast_scrape.py` | MyCoast in depth: every ArcGIS field + each report's page on mycoast.org ("What is Flooded", description, local time, weather, tides) -> `data/mycoast_data/mycoast.json`, one row per REPORT, images nested |
 | `gis_scrape.py` | four sources (MyCoast, USGS STN, Wikimedia Commons, NAPSG) with only their shared fields -> `data/gis_data/gis_flood_images.json`, one row per image. Same `record_id` as `mycoast.json`, so they join |
-| `news_api_design.md` | notes from an earlier GDELT news approach (code removed): why news APIs return no inline images |
 
 ```bash
 ./scraping/update_mycoast.sh      # ROUTINE: scrape -> dedupe -> metadata -> gis refresh; stops on first failure

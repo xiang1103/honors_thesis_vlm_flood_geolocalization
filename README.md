@@ -39,16 +39,16 @@ in `local_vlm/__init__.py`, `scene_split/methods.py` and `flood_depth/detect_ref
 
 | folder | used for |
 |---|---|
-| `scraping/` | collecting data. The top level is the news crawl (`scrape.py`) and the MyCoast update script |
+| `scraping/` | collecting data. The top level holds the MyCoast update script |
 | `scraping/video_scraping/` | YouTube: search, flood and New York labels, the weekly cron job |
 | `scraping/api_based_scraping/` | MyCoast, USGS, Wikimedia Commons and NAPSG photos |
-| `verification/` | labelling and cleaning: VLM checks on photos and video frames, text scores, duplicate removal, New York and country labels for news |
+| `verification/` | labelling and cleaning: VLM check on video frames, text scores, duplicate removal |
 | `local_vlm/` | loading and running the VLM on a local GPU (used by every VLM step) |
 | `flood_depth_experiments/scene_split/` | cutting flood videos into shots, finding flood shots, labelling the camera view (social-media view) |
 | `flood_depth_experiments/flood_depth/` | asking the VLM for the water depth; the 400-shot depth test set |
 | `flood_depth_experiments/depth_detection/` | measuring water depth from 3D geometry |
 | `data_view_web/` | pages of the main website (served by `data_view_server.py`) |
-| `image_review_web/` | pages of the news review website (served by `image_review_server.py`) |
+| `news_legacy/` | the old news pipeline (legacy, not extended): crawl, street-view check, New York and country labels, review website |
 | `release/` | frozen public releases of the dataset, and the script that makes them |
 
 
@@ -74,9 +74,9 @@ the scraper alone: it also removes duplicates and updates the summary.
 **News (unused)**:
 
 ```bash
-python3 scraping/scrape.py --outlets all                                    # crawl
-python3 verification/verify_images_vlm.py --workers 8 --device-map cuda:0   # street-view yes/no
-python3 verification/dedupe.py --apply                                      # remove duplicates
+python3 news_legacy/scrape.py --outlets all                                    # crawl
+python3 news_legacy/verify_images_vlm.py --workers 8 --device-map cuda:0   # street-view yes/no
+python3 verification/dedupe.py --apply                                         # remove duplicates
 ```
 
 Every step can be stopped and re-run; it skips what is done.
@@ -100,7 +100,7 @@ Run it locally, or publish it:
 
 ```bash
 python3 data_view_server.py      # http://127.0.0.1:8768  same pages, plus /depth_test.html (local only)
-python3 image_review_server.py   # http://127.0.0.1:8765  news photos (local only)
+python3 news_legacy/image_review_server.py   # http://127.0.0.1:8765  news photos (local only)
 ./deploy_site.sh                 # publish the main site (DRY_RUN=1 to preview)
 ```
 ## Water depth

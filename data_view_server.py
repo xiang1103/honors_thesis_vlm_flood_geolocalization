@@ -76,7 +76,7 @@ DEPTH_KEY_FRAME = 1     # depth_review.KEY: the frame C1, C3, C4 and C5 were sho
 STATIC_DIR = PROJECT_DIR / "data_view_web"
 #: The news site's stylesheet, served as-is so the two sites cannot drift apart
 #: visually. GIS-only rules live in data_view_web/gis.css.
-SHARED_STYLES = PROJECT_DIR / "image_review_web" / "styles.css"
+SHARED_STYLES = STATIC_DIR / "shared" / "styles.css"
 
 #: Decisions live only in the browser's localStorage, keyed by `review_id()`.
 #: Bump this if that function changes, so the page can detect it loudly.
