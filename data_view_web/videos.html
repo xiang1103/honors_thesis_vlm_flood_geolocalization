@@ -20,19 +20,18 @@
         <p class="eyebrow">VLM flooding dataset · YouTube · flood shots and water depth</p>
         <h1>Flood videos</h1>
         <p id="summary" class="lede" aria-live="polite">Loading videos…</p>
-        <p class="browser-note">Water depth is the VLM's estimate, in cm, for each flood shot under five inputs:
-          <b>C1</b> the shot's middle frame alone · <b>C2</b> all three of its frames, in order ·
-          <b>C3</b> the frame + the uploader's title, tags and description · <b>C4</b> the frame + a table
-          of typical heights (curbs, car wheels, knees…) · <b>C5</b> C4 + detected objects boxed and listed.
-          X = depth can't be judged.</p>
-        <p class="browser-note"><b>Social-media view</b> marks flood shots filmed the way people film for
-          social media: the camera is close to the scene and films it directly (a phone view is typical but
-          not required). The VLM judged each shot from its three frames; views through a window or windscreen,
-          studios and screens are left out.</p>
-        <p class="browser-note"><b>Depth test set</b> marks the 400 high-quality shots picked for testing
-          water-depth detection: a person could judge the depth against an everyday thing standing in the water,
-          the upload is HD, the frames are sharp, and the set is spread over depths from ankle-deep to over a metre.
-          One shot per video.</p>
+        <p class="browser-note">Water depth is the VLM's estimate, in cm, for each flood shot, under five
+          different inputs. X = depth can't be judged.</p>
+        <table class="depth-table conditions-table">
+          <thead><tr><th>input</th><th>the VLM sees</th></tr></thead>
+          <tbody>
+            <tr><td>C1</td><td>the shot's middle frame alone</td></tr>
+            <tr><td>C2</td><td>all three of the shot's frames, in order</td></tr>
+            <tr><td>C3</td><td>the middle frame + the uploader's title, tags and description</td></tr>
+            <tr><td>C4</td><td>the middle frame + a table of typical heights (curbs, car wheels, knees…)</td></tr>
+            <tr><td>C5</td><td>C4 + detected objects boxed and listed</td></tr>
+          </tbody>
+        </table>
       </div>
     </header>
 
@@ -144,10 +143,7 @@
           <h2 id="viewerTitle"></h2>
           <dl id="viewerMetadata"></dl>
           <p class="shot-help">Click a shot to play from its start; the video keeps going after it. ← → move between videos.</p>
-          <p class="shot-help">Water depth is the model's estimate for each flood shot under five inputs:
-            <b>C1</b> one frame · <b>C2</b> three frames · <b>C3</b> frame + uploader's text ·
-            <b>C4</b> frame + reference heights · <b>C5</b> frame + detected objects and heights.</p>
-          <p id="viewerDescription" class="viewer-caption"></p>
+          <div id="viewerTags" class="video-tags"></div>
           <div class="viewer-links">
             <a id="viewerSourceLink" target="_blank" rel="noopener noreferrer">Watch on YouTube ↗</a>
           </div>

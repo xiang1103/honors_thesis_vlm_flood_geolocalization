@@ -52,7 +52,7 @@ const ui = {
   viewerBadges: $("#viewerBadges"),
   viewerTitle: $("#viewerTitle"),
   viewerMetadata: $("#viewerMetadata"),
-  viewerDescription: $("#viewerDescription"),
+  viewerTags: $("#viewerTags"),
   viewerSourceLink: $("#viewerSourceLink"),
   viewerPosition: $("#viewerPosition"),
   previousVideo: $("#previousVideo"),
@@ -198,10 +198,8 @@ function renderCard(item, index) {
   heading.append(link);
   body.append(heading);
   body.append(node("p", "card-meta",
-    [item.published ? `uploaded ${item.published.slice(0, 10)}` : "", clock(item.duration_s),
-      `${item.n_flood} flood shot${item.n_flood === 1 ? "" : "s"}`,
-      item.n_social ? `${item.n_social} social view` : "",
-      item.n_test ? "depth test set" : ""].filter(Boolean).join(" · ")));
+    [item.published ? `uploaded ${item.published.slice(0, 10)}` : "", clock(item.duration_s)]
+      .filter(Boolean).join(" · ")));
   card.append(body);
   return card;
 }
@@ -361,18 +359,10 @@ function renderViewer() {
   const rows = [
     metadataRow("Uploaded", item.published ? item.published.slice(0, 10) : "unknown"),
     metadataRow("Duration", clock(item.duration_s)),
-    metadataRow("Flood shots", `${item.n_flood} of ${item.n_shots}, ${item.flood_s.toFixed(1)} s `
-      + `(${Math.round(100 * item.flood_share)}% of the video)`),
+    metadataRow("Video id", item.video_id),
   ];
-  rows.push(metadataRow("Water depth", item.n_depth
-    ? `estimated for ${item.n_depth} of ${item.n_flood} flood shots (C1-C5 on each shot)`
-    : "not estimated yet"));
-  rows.push(metadataRow("Social-media view", item.n_social
-    ? `${item.n_social} of ${item.n_flood} flood shots` : "none of its flood shots"));
-  rows.push(metadataRow("Depth test set", item.n_test ? "1 shot (marked gold)" : "no"));
-  rows.push(metadataRow("Video id", item.video_id));
   ui.viewerMetadata.replaceChildren(...rows);
-  ui.viewerDescription.textContent = item.description || "";
+  ui.viewerTags.replaceChildren(...(item.tags || []).map((tag) => node("span", "tag", tag)));
   ui.viewerSourceLink.href = item.source_url;
   ui.viewerPosition.textContent = `${state.viewerIndex + 1} / ${state.filtered.length}`;
   ui.previousVideo.disabled = state.viewerIndex <= 0;

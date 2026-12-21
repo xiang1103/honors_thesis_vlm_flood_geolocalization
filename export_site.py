@@ -70,7 +70,7 @@ DATA_DIR = "data"
 DATA_FILES = ["images.json", "videos.json", "annotate_shots.json"]
 
 #: What videos.js reads; everything else in the server's payload is dropped.
-VIDEO_KEYS = ["video_id", "title", "published", "duration_s", "location", "description",
+VIDEO_KEYS = ["video_id", "title", "published", "duration_s", "location", "tags",
               "source_url", "embed_url", "cover_url", "has_frames",
               "n_shots", "n_flood", "flood_s", "flood_share", "n_depth", "n_social", "n_test", "shots"]
 SHOT_KEYS = ["start", "end", "flood", "answers", "times", "depth", "social", "test"]
