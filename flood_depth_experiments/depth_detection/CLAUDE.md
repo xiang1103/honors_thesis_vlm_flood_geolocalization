@@ -44,7 +44,7 @@ Environment switches: `GEO_SET` (default `testset`, the 400-shot test set in
 | `object_sizes.py` | VLM per object: free answer + table pick (red-box photo + close-up) |
 | `native_frames.py`, `slice_frames.py` | re-grab frames at native resolution / pick frames by content |
 | `calibrate_dry.py` | measures known-size objects on dry scenes (MoGe vs Depth Pro vs UniDepth); its outputs were deleted 2026-12-21, the findings are in the scene filter's rules |
-| `site_view.py` | data for `/depth_test.html` (the only view of the results) |
+| `site_view.py` | data for `/depth_test.html` (local and published site) |
 
 ## Rules and traps
 
@@ -69,5 +69,6 @@ Environment switches: `GEO_SET` (default `testset`, the 400-shot test set in
 - VLM heights can be garbage; `vlm_size()` drops anything <= 0 or too large.
 - Studio / screen / through-glass shots are skipped (scene filter); `--scene all`
   includes them.
-- Pages and overlays are local only, never deployed. Keep earlier runs'
-  `summary_*.json` and overlays.
+- `/depth_test.html` is published: the weekly deploy copies `site_view.json`
+  and uploads the overlays (shrunk to 960 px) and crops to R2. Whatever
+  `site_view.py` last wrote is what the public site shows.
