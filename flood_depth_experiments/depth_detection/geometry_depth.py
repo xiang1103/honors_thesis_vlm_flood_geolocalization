@@ -102,10 +102,11 @@ REF_TABLE = json.loads(REF_TABLE_PATH.read_text(encoding="utf-8"))
 REF_ENTRIES = {e["id"]: e for e in REF_TABLE["entries"]}
 REF_PHRASES = sorted({p for e in REF_TABLE["entries"] for p in e["phrases"]})
 
-#: which shot set: "pilot" (the 50 random shots, geometry/) or "testset" (the 400-shot depth test-set
-#: shortlist, flood_depth/depth_test_shortlist.py, geometry_testset/); env GEO_SET, every script reads it
+#: which shot set: "testset" (default; the 400-shot depth test-set shortlist,
+#: flood_depth/depth_test_shortlist.py, geometry_testset/) or "pilot" (50 random shots, geometry/;
+#: its outputs were deleted 2026-12-21); env GEO_SET, every script reads it
 SHOT_SETS = {"pilot": "geometry", "testset": "geometry_testset"}
-SHOT_SET = os.environ.get("GEO_SET", "pilot")
+SHOT_SET = os.environ.get("GEO_SET", "testset")
 OUT_DIR = DEPTH_DIR / SHOT_SETS[SHOT_SET]
 TESTSET_SHORTLIST = DEPTH_DIR / "depth_test" / "shortlist.json"
 VLM_DIR = DEPTH_DIR / "full_5cm"

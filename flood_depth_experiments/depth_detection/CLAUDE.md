@@ -28,12 +28,11 @@ depth models tried.
 python3 flood_depth_experiments/depth_detection/geometry_depth.py            # 1. MoGe + SAM 3 + routes (GPU)
 python3 flood_depth_experiments/depth_detection/object_sizes.py              # 2. VLM: what each object is and how tall (GPU)
 python3 flood_depth_experiments/depth_detection/geometry_depth.py --summary  # 3. re-score, no GPU
-python3 flood_depth_experiments/depth_detection/make_report.py               # 4. report.html, no GPU
-python3 flood_depth_experiments/depth_detection/site_view.py                 # 5. test set data for /depth_test.html
+python3 flood_depth_experiments/depth_detection/site_view.py                 # 4. data for /depth_test.html, no GPU
 ```
 
-Environment switches: `GEO_SET=testset` (the 400-shot test set,
-`geometry_testset/`; default the 50-shot pilot, `geometry/`), `GEO_FRAMES`
+Environment switches: `GEO_SET` (default `testset`, the 400-shot test set in
+`geometry_testset/`; `pilot` = 50 random shots in `geometry/`, outputs deleted), `GEO_FRAMES`
 (`native` default, `scan`, `slices`), `GEO_WATERLINE=edge`. Needs `HF_TOKEN`
 (SAM 3 is gated) and `requirements-geometry.txt`.
 
@@ -45,7 +44,7 @@ Environment switches: `GEO_SET=testset` (the 400-shot test set,
 | `object_sizes.py` | VLM per object: free answer + table pick (red-box photo + close-up) |
 | `native_frames.py`, `slice_frames.py` | re-grab frames at native resolution / pick frames by content |
 | `calibrate_dry.py` | measures known-size objects on dry scenes (MoGe vs Depth Pro vs UniDepth) |
-| `make_report.py`, `site_view.py` | local report page; data for `/depth_test.html` |
+| `site_view.py` | data for `/depth_test.html` (the only view of the results) |
 
 ## Rules and traps
 
@@ -54,10 +53,10 @@ Environment switches: `GEO_SET=testset` (the 400-shot test set,
   current config. Object labels are valid only for the config they were made on
   (`object_sizes.py` copies identical ones forward).
 - Abstain rules and the size table apply at read time: re-run `--summary` and
-  `make_report.py` after changing them.
+  `site_view.py` after changing them.
 - **A script run without the GPU steps rebuilds pages from whatever config is
   current.** If the current config has no rows for a shot set, its page shows
-  "not run" everywhere; do not run `make_report.py` / `site_view.py` blindly.
+  "not run" everywhere; do not run `site_view.py` blindly.
 - **SAM 3's phrase is not the object's identity**; never map phrase -> table
   entry directly.
 - **Do not lead the VLM**: naming the detector's word or offering only its

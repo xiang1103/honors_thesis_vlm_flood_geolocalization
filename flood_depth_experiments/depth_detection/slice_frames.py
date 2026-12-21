@@ -53,7 +53,6 @@ report_slices.html):
     GEO_FRAMES=slices python3 flood_depth_experiments/depth_detection/geometry_depth.py
     GEO_FRAMES=slices python3 flood_depth_experiments/depth_detection/object_sizes.py
     GEO_FRAMES=slices python3 flood_depth_experiments/depth_detection/geometry_depth.py --summary
-    GEO_FRAMES=slices python3 flood_depth_experiments/depth_detection/make_report.py
 
 Exits 3 if YouTube blocks downloads (as scan_shots.py does); re-run later, it resumes. A helper that
 fails (the PO-token provider timing out) is retried per shot, 3 times a minute apart; then exit 4, the

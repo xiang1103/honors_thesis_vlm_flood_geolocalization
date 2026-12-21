@@ -143,11 +143,11 @@ and depth is read where the water meets something solid:
 python3 flood_depth_experiments/depth_detection/geometry_depth.py            # masks, 3D, routes (GPU)
 python3 flood_depth_experiments/depth_detection/object_sizes.py              # VLM: what each object is, how tall (GPU)
 python3 flood_depth_experiments/depth_detection/geometry_depth.py --summary  # combine into answers
-python3 flood_depth_experiments/depth_detection/make_report.py               # report page
+python3 flood_depth_experiments/depth_detection/site_view.py                 # data for /depth_test.html
 ```
 
-Run by hand on a 50-shot pilot (default) or the 400-shot test set
-(`GEO_SET=testset`). Outputs for both approaches: `scrape_data/experiments/flood_depth/`.
+Run by hand on the 400-shot test set; results are shown on `/depth_test.html`
+(local site). Outputs for both approaches: `scrape_data/experiments/flood_depth/`.
 
 ## Public release
 

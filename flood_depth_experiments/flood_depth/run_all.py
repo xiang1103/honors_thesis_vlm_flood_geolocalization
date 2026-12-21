@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """C1-C5 over EVERY eligible flood shot, with compact output.
 
-The pilot runner (run_conditions.py) keeps the model's full reply and a
-timestamp per question; at ~70k questions that is waste. This writes ONE
-short line per shot, once all its questions are answered:
+Writes ONE short line per shot, once all its questions are answered:
 
     {"id":"-2wHuNoueGo:shot009","C1":["35-40 cm","40-45 cm","40-45 cm"],"C2":"35-40 cm",...}
 
@@ -30,8 +28,8 @@ where the frames are. C5's detections are made inline on the same GPU and
 cached compactly in refs_<shard>.jsonl:
     {"id": ..., "b": [["car", 0.70, x0, y0, x1, y1], ...]}   (coords 0-1)
 
-Answers already in the pilot ledger (predictions.jsonl) and boxes already in
-refs.jsonl are reused when their prompt / detector ids match.
+Boxes already in refs.jsonl (detect_refs.py) are reused when their detector
+id matches.
 
 One file per shard (NFS: several writers on one file can interleave). Resume:
 a shot with a line in any answers_*.jsonl is skipped.
@@ -68,13 +66,14 @@ import conditions  # noqa: E402
 from conditions import CONDITIONS, prompt_id  # noqa: E402
 from detect_refs import detector_id, read_refs  # noqa: E402
 from levels import parse_depth_range  # noqa: E402
-from run_conditions import MAX_NEW_TOKENS, read_predictions  # noqa: E402
 from sample_items import FRAMES_DIR, OUT_DIR, attach_video_meta, eligible  # noqa: E402
 from scan_shots import LEDGER_DIR, read_ledger  # noqa: E402
 
 # Keep the earlier L0-L5 run intact; the centimeter-range prompt gets a new
 # output directory because run.json binds each folder to one prompt set.
 FULL_DIR = OUT_DIR / "full_5cm"
+#: Room for a short cm interval, with headroom for an unwanted explanation.
+MAX_NEW_TOKENS = 96
 LONG_REPLY_TOKENS = 512
 
 
@@ -145,18 +144,6 @@ def compact_boxes(boxes: list[dict]) -> list:
     return [[b["label"], b["score"], *b["box"]] for b in boxes]
 
 
-def pilot_cache(model: str, thinking: bool) -> dict[tuple, str]:
-    """(item_id, condition, frames) -> answer, from the pilot ledger, for the
-    current prompts only."""
-    pids = {c: prompt_id(c) for c in CONDS}
-    out = {}
-    for row in read_predictions().values():
-        if (row.get("answer") is not None and row["model"] == model
-                and bool(row.get("thinking")) == thinking and pids.get(row["condition"]) == row["prompt_id"]):
-            out[(row["item_id"], row["condition"], tuple(row["frames"]))] = row["answer"]
-    return out
-
-
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--shard", default="0/1", help="i/n: this worker takes every n-th shot starting at i")
@@ -194,7 +181,6 @@ def main() -> int:
     det_id = head["detector"]
     old_refs = {k[0]: v["boxes"] for k, v in read_refs().items() if k[2] == det_id}
     new_refs = {i: boxes_from_compact(b) for i, b in read_compact_refs(args.out).items()}
-    cache = pilot_cache(model_name, args.thinking)
 
     device = args.device_map
     if device == "free":
@@ -220,19 +206,15 @@ def main() -> int:
         tmp.write_text(json.dumps({**head, "created": now_iso()}, indent=1), encoding="utf-8")
         os.replace(tmp, run_file)
     tag = f"{shard_i}of{shard_n}"
-    asked = reused = 0
+    asked = 0
     t_start = time.monotonic()
     with (args.out / f"answers_{tag}.jsonl").open("a", encoding="utf-8") as out_fh, \
          (args.out / f"refs_{tag}.jsonl").open("a", encoding="utf-8") as refs_fh, \
          (args.out / f"long_{tag}.jsonl").open("a", encoding="utf-8") as long_fh:
 
         def ask(it, cond, j=None, refs_row=None):
-            nonlocal asked, reused
+            nonlocal asked
             parts, info = CONDITIONS[cond](it, j, refs_row)
-            hit = cache.get((it["item_id"], cond, tuple(info["frames"])))
-            if hit is not None:
-                reused += 1
-                return hit
             text = vlm.generate_parts(parts)
             asked += 1
             answer = direct_depth_range(text)
@@ -266,7 +248,7 @@ def main() -> int:
             out_fh.flush()
             if n % 50 == 0 or n == len(todo):
                 el = time.monotonic() - t_start
-                print(f"  [{n}/{len(todo)}] {n / el * 3600:.0f} shots/h, {asked} asked, {reused} reused; "
+                print(f"  [{n}/{len(todo)}] {n / el * 3600:.0f} shots/h, {asked} asked; "
                       f"eta {(len(todo) - n) / (n / el) / 3600:.1f} h", flush=True)
     print(f"=== {now_iso()} shard {args.shard} done: {len(todo)} shots, {asked} questions asked", flush=True)
     import make_video_labels                    # per-video labels for display, from ALL shards so far

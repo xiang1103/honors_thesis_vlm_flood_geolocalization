@@ -17,7 +17,7 @@ measures the height table and nothing else. Each builder returns
 LocalVLM.generate_parts; `info` is recorded in the prediction ledger.
 
 `prompt_id(condition)` hashes the condition's fixed text. A prompt edit
-changes it, and run_conditions.py treats the new prompt as new work -- this
+changes it, and run_all.py treats the new prompt as new work (a new output folder) -- this
 experiment compares prompts, so its resume is prompt-AWARE (unlike the
 production verifiers, whose resume is prompt-agnostic by the owner's choice).
 """

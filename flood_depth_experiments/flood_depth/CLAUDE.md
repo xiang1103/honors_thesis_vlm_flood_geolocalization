@@ -11,7 +11,6 @@ design: `PLAN.md`.
 | C3 | key frame + the video's title, tags, description |
 | C4 | key frame + a table of typical object heights (`levels.REFERENCE_HEIGHTS`) |
 | C5 | C4 + reference objects boxed and numbered (Grounding DINO, `detect_refs.py`) |
-| C6, C2n | whole shot as video / C2 at native resolution (`run_video.py`, pilot only) |
 
 | file | what |
 |---|---|
@@ -20,18 +19,17 @@ design: `PLAN.md`.
 | `sample_items.py` | eligible shots: flood shot, not AI, 3 frames on disk |
 | `run_all.py`, `run_all.sh` | C1-C5 over every eligible shot, one shard per GPU (detached) |
 | `run_new.sh` | cron step 5: only shots not yet answered, GPUs picked at run time, foreground |
-| `run_conditions.py` | the earlier pilot runner (full replies kept) |
 | `detect_refs.py` | C5 boxes; weights in `/home/liu47/models/grounding-dino-base` |
 | `make_video_labels.py`, `depth_review.py` | data for the site's depth display |
-| `evaluate.py` | label-free scoring, plus labels when they exist; `--scene real` skips scene-filtered shots |
+| `evaluate.py` | scores `full_5cm/` (default `--full-dir`): label-free, plus labels when they exist; `--scene real` skips scene-filtered shots |
 | `depth_readable.py` | test-set step 1: VLM yes/no, could a person judge the depth from an everyday thing in the water? |
 | `depth_test_shortlist.py` | test-set step 2: readable + YouTube HD + sharp -> 400 shots, one per video, spread over five depth bands |
 | `splits.py` | train/val/test by video; not used yet |
 
 Outputs in `scrape_data/experiments/flood_depth/`: `full_5cm/` is **the
 current full run** (read by the site); `depth_readable/`, `depth_test/`
-(`shortlist.json` = the 400-shot test set); `full/` and the top-level
-`items.jsonl` / `predictions.jsonl` are older runs, kept.
+(`shortlist.json` = the 400-shot test set). Older runs (the L0-L5 `full/`, the
+300-shot pilot, C6) were deleted 2026-12-21.
 
 ## Rules and traps
 

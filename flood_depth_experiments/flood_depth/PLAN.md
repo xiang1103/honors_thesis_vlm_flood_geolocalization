@@ -63,9 +63,6 @@ C5's detector (`detect_refs.py`): Grounding DINO base
 of known height (person, vehicles, hydrant, signs, door, stairs, curb...).
 Curbs and hydrants are rarely found at 320 px.
 
-`run_video.py` (pilot only) adds C6 (whole shot as video) and C2n (C2 at
-native resolution), separating resolution from "more of the shot".
-
 Prompt identity: `prompt_id` = hash of a condition's fixed text. An edited
 prompt is new work; old answers stay and remain comparable.
 
@@ -97,8 +94,8 @@ Label-free (works now): answer distribution, X rate, unparsed replies,
 `within_5cm_rate`; C1's spread across a shot's 3 frames (depth cannot change
 within a take); agreement between conditions (interval overlap, midpoint
 distance). Scene-filtered shots (studio, screen, through-glass...) are left
-out by default (`--scene all` keeps them). `--full --full-dir
-scrape_data/experiments/flood_depth/full_5cm` scores the current run.
+out by default (`--scene all` keeps them). It scores the current run,
+`full_5cm/` (`--full-dir` to change).
 
 Against labels: `evaluate.py` still reads legacy level labels from
 `labels.jsonl` (QWK, MAE, coverage, X-on-gold-X, inter-annotator ceiling).
@@ -129,4 +126,4 @@ never by how well a method answers. Details: `CLAUDE.md` in this folder.
 6. Measured-depth subset: USGS STN photos with a high-water mark (`hwm_id`
    in `gis_flood_images.json`), MyCoast reports (tide level minus ground
    elevation; coarse).
-7. Native-resolution frames for C1-C5 (done for C2n and `depth_detection/`).
+7. Native-resolution frames for C1-C5 (done for `depth_detection/`).

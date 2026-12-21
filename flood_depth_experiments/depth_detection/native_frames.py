@@ -15,7 +15,7 @@ the usual steps read them; GEO_FRAMES=scan runs the same steps on the 320-px
 scan frames (own config; report_scan.html, summary_scan.json):
 
     python3 flood_depth_experiments/depth_detection/native_frames.py
-    python3 flood_depth_experiments/depth_detection/geometry_depth.py         # then object_sizes.py, --summary, make_report.py
+    python3 flood_depth_experiments/depth_detection/geometry_depth.py         # then object_sizes.py, --summary, site_view.py
 
 Exits 3 if YouTube blocks downloads (as scan_shots.py does); re-run later, it resumes. A helper that
 fails (the PO-token provider timing out) is retried per video, 3 times a minute apart; then exit 4, the
