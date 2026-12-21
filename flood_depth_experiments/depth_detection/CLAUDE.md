@@ -48,6 +48,11 @@ Environment switches: `GEO_SET` (default `testset`, the 400-shot test set in
 
 ## Rules and traps
 
+- The test set's input frames (`native/`, `frames_native/`, `slices/`) were
+  deleted 2026-12-21; only the results, overlays and crops the site shows are
+  kept. A re-run must first re-grab frames (`native_frames.py` /
+  `slice_frames.py`, which download the videos again).
+
 - Rows are keyed by `config_id()` (a hash of every geometry setting). Any
   change is a new config and a full re-run; old rows stay; readers use the
   current config. Object labels are valid only for the config they were made on
