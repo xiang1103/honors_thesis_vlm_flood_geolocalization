@@ -5,6 +5,13 @@
 
 const PAGE_SIZE = 12;
 const OBJECT_ROUTES = ["B", "V", "BU", "VU", "R", "BS"];
+// B, V, BU and VU are one measurement read four ways: show only those that
+// answered, or all four when all four did (owner).
+const OBJECT_GROUP = ["B", "V", "BU", "VU"];
+function shownRoutes(routes, answered) {
+  return routes.filter((r) => !OBJECT_GROUP.includes(r) || answered(r));
+}
+const has = (a) => Array.isArray(a) && a[0] !== null && a[0] !== undefined;
 const VLM_CONDS = ["C1", "C2", "C3", "C4", "C5"];
 const state = { data: null, page: 0, list: [] };
 const geoBase = () => (state.data && state.data.geo_base) || "/geo";
@@ -46,23 +53,18 @@ function renderSummary() {
   $("summary").textContent = `${s.shots} shots, ${s.frames} frames (${s.shots_skipped_by_scene || 0} left out by the `
     + `scene filter) · built ${state.data.generated_at.slice(0, 10)}`;
 
-  // One row per route: what it does, how often it answers, and why it doesn't.
+  // One row per route: what it does and how often it answers.
   const t = $("routeTable");
   t.replaceChildren();
-  const head = ["route", "how it measures depth", "frames answered", "shots answered", "frames with no answer: main reasons"];
+  const head = ["route", "how it measures depth", "frames answered"];
   const tr = node("tr");
-  head.forEach((h, i) => tr.append(node("th", i === 2 || i === 3 ? "num" : "", h)));
+  head.forEach((h, i) => tr.append(node("th", i === 2 ? "num" : "", h)));
   t.append(tr);
   for (const r of state.data.routes) {
     const v = s.routes[r] || {};
-    const none = s.frames - v.frames_answered;
-    const reasons = Object.entries(v.abstain_reasons || {}).filter(([k]) => k !== "answered")
-      .sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${reason(k)} (${n})`).join("; ");
     const row = node("tr");
-    const why = node("td", "why");
-    why.append(node("b", "", `${none}: `), reasons);
     row.append(node("td", "", rname(r)), node("td", "", state.data.route_labels[r] || ""),
-      node("td", "num", `${v.frames_answered} of ${s.frames}`), node("td", "num", `${v.shots_with_answer} of ${s.shots}`), why);
+      node("td", "num", `${v.frames_answered} of ${s.frames}`));
     t.append(row);
   }
 }
@@ -150,7 +152,7 @@ function frameBlock(s, f) {
   box.append(node("p", "dt-frame-head", head));
   const t = node("table", "dt-table");
   const routes = f[wl()].routes;
-  for (const r of state.data.routes) {
+  for (const r of shownRoutes(state.data.routes, (r) => has(routes[r]))) {
     const row = node("tr");
     row.append(node("td", "", rname(r)), answerCell(routes[r]));
     t.append(row);
@@ -173,7 +175,8 @@ function objectsTable(s) {
   const wrap = node("div", "table-wrap");
   const t = node("table", "dt-table");
   const hr = node("tr");
-  ["frame", "#", "", "SAM 3 phrase", "VLM: what it is", "table entry → top cm", "visible cm (MoGe)", ...OBJECT_ROUTES.map(rname)]
+  const cols = shownRoutes(OBJECT_ROUTES, (r) => rows.some(([, o]) => has(o[r])));
+  ["frame", "#", "", "SAM 3 phrase", "VLM: what it is", "table entry → top cm", "visible cm (MoGe)", ...cols.map(rname)]
     .forEach((h, i) => hr.append(node("th", i >= 6 ? "num" : "", h)));
   t.append(hr);
   const [vid, num] = s.id.split(":");
@@ -192,7 +195,7 @@ function objectsTable(s) {
     if (o.also && o.also.length) ent.append(node("div", "why", `could also be: ${o.also.join(", ")} (wider ±)`));
     if (o.method && o.method !== "top") ent.append(node("div", "why", { pose: "person: keypoints", hub: "tyre: hub row" }[o.method] || o.method));
     tr.append(ent, node("td", "num", fmt(o.visible)));
-    for (const r of OBJECT_ROUTES) tr.append(answerCell(o[r]));
+    for (const r of cols) tr.append(answerCell(o[r]));
     t.append(tr);
   }
   wrap.append(t);
@@ -216,7 +219,7 @@ function shotCard(s) {
 
   card.append(node("p", "dt-row-label", "Shot answer per route, cm"));
   const chips = node("div", "dt-chips");
-  for (const r of state.data.routes) {
+  for (const r of shownRoutes(state.data.routes, (r) => shotAns(s, r) !== null)) {
     const v = shotAns(s, r);
     const c = node("span", "dt-chip" + (v === null ? " none" : ""));
     c.append(node("b", "", rname(r)), v === null ? "–" : `${fmt(v)}`);
