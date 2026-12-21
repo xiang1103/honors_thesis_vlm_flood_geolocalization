@@ -43,7 +43,7 @@ Environment switches: `GEO_SET` (default `testset`, the 400-shot test set in
 | `reference_sizes.json` | the size table. Edit it, then re-run `--summary` (no GPU) |
 | `object_sizes.py` | VLM per object: free answer + table pick (red-box photo + close-up) |
 | `native_frames.py`, `slice_frames.py` | re-grab frames at native resolution / pick frames by content |
-| `calibrate_dry.py` | measures known-size objects on dry scenes (MoGe vs Depth Pro vs UniDepth) |
+| `calibrate_dry.py` | measures known-size objects on dry scenes (MoGe vs Depth Pro vs UniDepth); its outputs were deleted 2026-12-21, the findings are in the scene filter's rules |
 | `site_view.py` | data for `/depth_test.html` (the only view of the results) |
 
 ## Rules and traps
