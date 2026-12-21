@@ -71,15 +71,30 @@ Every step can be stopped and re-run; it skips what is done.
 
 ## Websites
 
+**All the data can be browsed on the main website**, published at
+https://vlmfloodingweb.vercel.app and updated every Sunday by the cron job:
+
+| page | shows |
+|---|---|
+| `/` | every MyCoast photo, with its report details |
+| `/videos.html` | every flood video cut into shots so far (not AI-generated), its flood shots and frames, and the VLM's depth answers; social-media-view shots are marked |
+| `/annotate.html` | every social-media-view flood shot, for people to label the water depth in cm |
+
+Anyone with the link can add or change depth labels (no login). The labels are
+stored online and shared by everyone; download them with the CSV / JSON buttons
+on `/annotate.html`.
+
+Run it locally, or publish it:
+
 ```bash
-python3 data_view_server.py      # http://127.0.0.1:8768  photos, videos, depth labelling
-python3 image_review_server.py   # http://127.0.0.1:8765  news photos
+python3 data_view_server.py      # http://127.0.0.1:8768  same pages, plus /depth_test.html (local only)
+python3 image_review_server.py   # http://127.0.0.1:8765  news photos (local only)
 ./deploy_site.sh                 # publish the main site (DRY_RUN=1 to preview)
 ```
 
-They listen only on the server; reach them with `ssh -N -L 8768:localhost:8768 <server>`.
-On the published site anyone with the link can add depth labels; export them
-with the buttons on `/annotate.html`.
+Local sites listen only on the server; reach them with
+`ssh -N -L 8768:localhost:8768 <server>`. Labels made on a local copy are saved
+in `scrape_data/annotate/`, separate from the published ones.
 
 ## Water depth
 
