@@ -37,24 +37,30 @@ in `local_vlm/__init__.py`, `scene_split/methods.py` and `flood_depth/detect_ref
 
 ## Layout
 
-```
-scraping/                  collect: YouTube (video_scraping/), public APIs (api_based_scraping/), news
-verification/             label and clean: VLM checks, text scores, duplicates
-local_vlm/                 run the VLM on a local GPU
-flood_depth_experiments/   shots and flood shots (scene_split/), water depth (flood_depth/, depth_detection/)
-data_view_server.py        main website (pages in data_view_web/)
-image_review_server.py     news photo review website
-export_site.py, deploy_site.sh   publish the main website
-release/                   the public dataset release
-```
+| folder | used for |
+|---|---|
+| `scraping/` | collecting data. The top level is the news crawl (`scrape.py`) and the MyCoast update script |
+| `scraping/video_scraping/` | YouTube: search, flood and New York labels, the weekly cron job |
+| `scraping/api_based_scraping/` | MyCoast, USGS, Wikimedia Commons and NAPSG photos |
+| `verification/` | labelling and cleaning: VLM checks on photos and video frames, text scores, duplicate removal, New York and country labels for news |
+| `local_vlm/` | loading and running the VLM on a local GPU (used by every VLM step) |
+| `flood_depth_experiments/scene_split/` | cutting flood videos into shots, finding flood shots, labelling the camera view (social-media view) |
+| `flood_depth_experiments/flood_depth/` | asking the VLM for the water depth; the 400-shot depth test set |
+| `flood_depth_experiments/depth_detection/` | measuring water depth from 3D geometry |
+| `data_view_web/` | pages of the main website (served by `data_view_server.py`) |
+| `image_review_web/` | pages of the news review website (served by `image_review_server.py`) |
+| `release/` | frozen public releases of the dataset, and the script that makes them |
+
+Files at the top level: the two website servers, `export_site.py` and
+`deploy_site.sh` (publish the main site), `make_*_metadata.py` (dataset
+summaries), `map_countries.py` (world map of the news). Each folder has a
+`CLAUDE.md` with more detail.
 
 ## Running it
 
-**YouTube**, every Sunday 03:30 from cron: `scraping/video_scraping/run_weekly.sh`.
+**YouTube**, every Sunday from cron job: `scraping/video_scraping/run_weekly.sh`.
 It scrapes, checks frames for flooding, cuts new videos into shots, labels
-them, estimates depth and publishes the site. Check it with
-`tail -12 scrape_data/logs/youtube-weekly.log`: every step should say `exit 0`;
-`shots: exit 3` means YouTube blocked downloads, and it retries next week.
+them, estimates depth and publishes the site.
 
 **MyCoast and the other APIs**: `./scraping/update_mycoast.sh`. Use this rather than
 the scraper alone: it also removes duplicates and updates the summary.
@@ -91,18 +97,10 @@ python3 data_view_server.py      # http://127.0.0.1:8768  same pages, plus /dept
 python3 image_review_server.py   # http://127.0.0.1:8765  news photos (local only)
 ./deploy_site.sh                 # publish the main site (DRY_RUN=1 to preview)
 ```
-
-Local sites listen only on the server; reach them with
-`ssh -N -L 8768:localhost:8768 <server>`. Labels made on a local copy are saved
-in `scrape_data/annotate/`, separate from the published ones.
-
 ## Water depth
 
-Two ways to estimate depth in cm per flood shot: ask the VLM, with different
-inputs (`flood_depth/`, conditions C1-C5), or measure it from 3D geometry
-(`depth_detection/`). **Nothing has been checked against real measurements
-yet**; the human labels from `/annotate.html` are the first step. Outputs are in
-`scrape_data/experiments/flood_depth/`.
+Two ways to estimate depth in cm per flood shot: ask the VLM, with different inputs, or measure it from 3D geometry
+(`depth_detection/`) 
 
 ## Public release
 
