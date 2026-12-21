@@ -206,8 +206,6 @@ geocoded: "Hollis, Queens" gives a neighbourhood centroid, not the camera.
 - Search `videoLicense=creativeCommon` separately for a redistributable subset?
 - Widen beyond NY? Only `PLACE_TERMS`, `GEO_CIRCLES` and `NY_FLOOD_EVENTS`
   are NY-specific.
-- NY-only channel matching misses some channel titles (e.g. "WIVBTV" for
-  WIVB Buffalo).
 - Dashcam GPS overlays: OCR on frames could recover per-frame coordinates.
 - `channels.list` country and NYC-specific visual cues (MTA signage, yellow
   cabs) as weak NY tie-breakers.

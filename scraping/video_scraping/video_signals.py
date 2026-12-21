@@ -309,10 +309,13 @@ OTHER_STATE_ABBREV = re.compile(
 
 #: Channels whose coverage area is New York State alone (or a part of it):
 #: their upload is NY unless coordinates say otherwise.
+#: Upstate TV call signs, matched also when glued to a channel number or "TV"
+#: ("13WHAM", "WIVBTV", "WGRZ-TV"): a plain \b on both sides missed "WIVBTV".
+NY_CALL_SIGNS = r"\d*(WGRZ|WKBW|WIVB|WHAM|WROC|WSYR|WNYT|WRGB)(-?TV)?"
 NY_ONLY_CHANNELS = re.compile(
     r"\b(NY1|Spectrum\s+News\s+NY1|News\s?12\s+(Long\s+Island|Brooklyn|Bronx|Westchester|"
-    r"Hudson\s+Valley)|WGRZ|WKBW|7\s+News\s+WKBW|News\s?4\s+Buffalo|WIVB|WHAM|News10NBC|"
-    r"WROC|WSYR|CNYCentral|WNYT|NEWS10\s+ABC|WRGB|CBS6\s+Albany|Spectrum\s+News\s+1?\s*"
+    r"Hudson\s+Valley)|" + NY_CALL_SIGNS + r"|News\s?4\s+Buffalo|News10NBC|"
+    r"CNYCentral|NEWS10\s+ABC|CBS6\s+Albany|Spectrum\s+News\s+1?\s*"
     r"(Albany|Buffalo|Rochester|Syracuse|Central\s+NY|Capital\s+Region|Hudson\s+Valley))\b",
     re.I)
 #: New York City stations that also cover New Jersey and Connecticut: NY unless
