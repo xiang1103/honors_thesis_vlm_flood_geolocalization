@@ -1,0 +1,11 @@
+# Programs this repo runs that pip cannot install. Into the same conda environment:
+#
+#   conda install -c conda-forge --file requirements-conda.txt
+#
+# ffmpeg   cutting videos into shots and frames
+# rclone   uploading video frames to Cloudflare R2 (deploy_site.sh)
+# nodejs   running the Vercel CLI (deploy_site.sh runs `npx vercel@60.1.3`, the last
+#          version that works on Node 18; it is downloaded on first use)
+ffmpeg
+rclone=1.75.1
+nodejs=18.20.5
