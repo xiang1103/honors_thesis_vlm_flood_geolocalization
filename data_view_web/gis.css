@@ -312,3 +312,10 @@ button.depth-chip:hover { border-color: var(--blue); }
 @media (max-width: 800px) { .flood-video-filters { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 560px) { .flood-video-filters { grid-template-columns: 1fr; } }
 .shot-card .depth-chips { margin: 8px 0 0; }
+
+/* flood videos: the C1-C5 table in the header, the uploader's tags in the viewer */
+.conditions-table { max-width: 640px; margin-top: 8px; }
+.conditions-table td:first-child { font-weight: 600; white-space: nowrap; }
+.video-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 18px; }
+.video-tags .tag { padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--muted); font-size: 0.78rem; }
